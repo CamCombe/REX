@@ -134,17 +134,22 @@
     .simple-canvas td { position: relative; vertical-align: middle; padding: 8px; border-bottom: 1px solid #edf0f3; border-right: 1px solid #f0f2f5; }
     .simple-canvas td:first-child { position: sticky; left: 0; z-index: 3; background: #fbfcfd; }
     .simple-dots { display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 100%; min-height: 0; }
-    .simple-dot { position: relative; z-index: 4; display: inline-block; flex: 0 0 13px; width: 13px; height: 13px; padding: 0; border: 1px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 1px #52627455; cursor: pointer; }
-    .simple-dot:hover, .simple-dot.selected { transform: scale(1.35); box-shadow: 0 0 0 2px var(--accent); }
+    .simple-dot { position: relative; z-index: 4; display: inline-block; flex: 0 0 13px; width: 13px; height: 13px; padding: 0; border: 1px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 1px #52627455; cursor: pointer; transform: translate(var(--align-x, 0px), var(--align-y, 0px)); }
+    .simple-dot:hover, .simple-dot.selected { transform: translate(var(--align-x, 0px), var(--align-y, 0px)) scale(1.35); box-shadow: 0 0 0 2px var(--accent); }
     .simple-lines { position: absolute; inset: 0 auto auto 0; z-index: 1; pointer-events: none; overflow: visible; }
     .simple-lines .metro-link {
       fill: none;
-      stroke-width: 2.8;
+      stroke-width: 1.5;
       stroke-linecap: round;
       stroke-linejoin: round;
-      opacity: .84;
+      opacity: .82;
     }
-    .simple-lines .metro-link.adjacent-link { stroke-width: 8; opacity: .28; }
+    .simple-lines .adjacent-link {
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      opacity: .78;
+    }
     .simple-legend-note { padding: 10px 14px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); }
     /* DMR : quatre nuances de bleu, une par entité */
     .tone-dmr-ent { background: #dceaf7; color: #244c70; border-color: #bfd5e9; }
@@ -587,7 +592,7 @@
       const name = objective.replace(/^O\d+\s*:\s*/i, "");
       rows += `<tr><td><div class="objective-code">${escapeHtml(code)}</div><div class="objective-name">${escapeHtml(name)}</div></td>${cells}</tr>`;
     });
-    $("mainContent").innerHTML = `<div class="simple-scroll"><div class="simple-canvas"><svg class="simple-lines" aria-hidden="true"></svg><table><thead><tr><th>Objectifs / Couches</th>${headers}</tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty-state">Aucun objectif ou aucune proposition à afficher.</div></td></tr>'}</tbody></table></div></div><div class="simple-legend-note">Chaque point représente une innovation dans une case. Survolez-le pour afficher son intitulé. Les occurrences d'une même innovation sont reliées par des tracés arrondis de type métro, privilégiant les alignements horizontaux et verticaux.</div>`;
+    $("mainContent").innerHTML = `<div class="simple-scroll"><div class="simple-canvas"><svg class="simple-lines" aria-hidden="true"></svg><table><thead><tr><th>Objectifs / Couches</th>${headers}</tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty-state">Aucun objectif ou aucune proposition à afficher.</div></td></tr>'}</tbody></table></div></div><div class="simple-legend-note">Chaque point représente une innovation dans une case. Survolez-le pour afficher son intitulé. Les occurrences d'une même innovation sont reliées par un trait droit lorsqu'elles occupent des cases contiguës, et par un tracé métro fin lorsqu'elles sont éloignées.</div>`;
     $("mainHeading").textContent = "Vue simplifiée — répartition des innovations";
     requestAnimationFrame(drawTransversalLines);
   }
@@ -595,7 +600,15 @@
   function drawTransversalLines() {
     const canvas = $("mainContent").querySelector(".simple-canvas");
     if (!canvas) return;
+
     const svg = canvas.querySelector(".simple-lines");
+
+    // Réinitialise les décalages avant de recalculer les alignements.
+    canvas.querySelectorAll(".simple-dot").forEach(dot => {
+      dot.style.removeProperty("--align-x");
+      dot.style.removeProperty("--align-y");
+    });
+
     const width = canvas.scrollWidth;
     const height = canvas.scrollHeight;
     svg.setAttribute("width", width);
@@ -603,14 +616,15 @@
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.innerHTML = "";
 
-    const byInnovation = new Map();
     const canvasRect = canvas.getBoundingClientRect();
+    const byInnovation = new Map();
 
     canvas.querySelectorAll(".simple-dot").forEach(dot => {
       const key = decodeURIComponent(dot.dataset.key);
       if (!byInnovation.has(key)) byInnovation.set(key, []);
       const rect = dot.getBoundingClientRect();
       byInnovation.get(key).push({
+        element: dot,
         x: rect.left - canvasRect.left + rect.width / 2,
         y: rect.top - canvasRect.top + rect.height / 2,
         row: Number(dot.dataset.row),
@@ -624,86 +638,189 @@
       multi: "#929292", none: "#aeb8c2", other: "#aeb8c2"
     };
 
-    // Construit un tracé orthogonal dont les angles sont arrondis.
-    function metroPath(points, radius = 14) {
+    function makeUnionFind(length) {
+      const parent = Array.from({ length }, (_, index) => index);
+      function find(value) {
+        if (parent[value] !== value) parent[value] = find(parent[value]);
+        return parent[value];
+      }
+      function union(a, b) {
+        const rootA = find(a);
+        const rootB = find(b);
+        if (rootA !== rootB) parent[rootB] = rootA;
+      }
+      return { find, union };
+    }
+
+    function metroPath(points, radius = 11) {
       if (points.length < 2) return "";
       let d = `M ${points[0][0]} ${points[0][1]}`;
 
       for (let i = 1; i < points.length - 1; i++) {
-        const prev = points[i - 1];
-        const cur = points[i];
+        const previous = points[i - 1];
+        const current = points[i];
         const next = points[i + 1];
-        const inLength = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
-        const outLength = Math.hypot(next[0] - cur[0], next[1] - cur[1]);
-        const r = Math.min(radius, inLength / 2, outLength / 2);
+        const incoming = Math.hypot(current[0] - previous[0], current[1] - previous[1]);
+        const outgoing = Math.hypot(next[0] - current[0], next[1] - current[1]);
+        const radiusAtCorner = Math.min(radius, incoming / 2, outgoing / 2);
 
         const before = [
-          cur[0] - (cur[0] - prev[0]) / (inLength || 1) * r,
-          cur[1] - (cur[1] - prev[1]) / (inLength || 1) * r
+          current[0] - (current[0] - previous[0]) / (incoming || 1) * radiusAtCorner,
+          current[1] - (current[1] - previous[1]) / (incoming || 1) * radiusAtCorner
         ];
         const after = [
-          cur[0] + (next[0] - cur[0]) / (outLength || 1) * r,
-          cur[1] + (next[1] - cur[1]) / (outLength || 1) * r
+          current[0] + (next[0] - current[0]) / (outgoing || 1) * radiusAtCorner,
+          current[1] + (next[1] - current[1]) / (outgoing || 1) * radiusAtCorner
         ];
 
-        d += ` L ${before[0]} ${before[1]} Q ${cur[0]} ${cur[1]} ${after[0]} ${after[1]}`;
+        d += ` L ${before[0]} ${before[1]} Q ${current[0]} ${current[1]} ${after[0]} ${after[1]}`;
       }
 
       const last = points[points.length - 1];
       return d + ` L ${last[0]} ${last[1]}`;
     }
 
-    function routeFor(a, b, index) {
-      const separation = 22 + (index % 4) * 10;
-
-      // Même colonne : détour vers la droite.
-      if (a.col === b.col) {
-        const laneX = Math.max(a.x, b.x) + separation;
-        return metroPath([
-          [a.x, a.y], [laneX, a.y], [laneX, b.y], [b.x, b.y]
-        ]);
-      }
-
-      // Même ligne : détour vers le haut.
-      if (a.row === b.row) {
-        const laneY = Math.min(a.y, b.y) - separation;
-        return metroPath([
-          [a.x, a.y], [a.x, laneY], [b.x, laneY], [b.x, b.y]
-        ]);
-      }
-
-      // Pour les autres cas, privilégie un parcours orthogonal.
-      const horizontalFirst = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
-      if (horizontalFirst) {
-        const laneX = (a.x + b.x) / 2 + (index % 2 ? separation : -separation);
-        return metroPath([
-          [a.x, a.y], [laneX, a.y], [laneX, b.y], [b.x, b.y]
-        ]);
-      }
-
-      const laneY = (a.y + b.y) / 2 - separation;
-      return metroPath([
-        [a.x, a.y], [a.x, laneY], [b.x, laneY], [b.x, b.y]
-      ]);
+    function appendPath(points, color, className) {
+      const path = document.createElementNS(ns, "path");
+      const d = className === "adjacent-link"
+        ? `M ${points[0][0]} ${points[0][1]} L ${points[1][0]} ${points[1][1]}`
+        : metroPath(points);
+      path.setAttribute("d", d);
+      path.setAttribute("stroke", color);
+      path.setAttribute("class", className);
+      svg.appendChild(path);
     }
+
+    const renderGroups = [];
 
     byInnovation.forEach((points, key) => {
       const item = state.innovations.get(key);
       if (!item || !isTransversal(item) || points.length < 2) return;
 
       points.sort((a, b) => a.row - b.row || a.col - b.col);
-      const color = colors[familyOf(Array.from(item.entities))] || colors.other;
 
+      // Les occurrences dans des cases contiguës sont reliées en priorité.
+      // On recherche toutes les paires voisines, pas seulement les points
+      // consécutifs dans l'ordre de lecture.
+      const adjacentEdges = [];
+      const adjacentPairs = new Set();
+
+      for (let i = 0; i < points.length; i++) {
+        for (let j = i + 1; j < points.length; j++) {
+          const a = points[i];
+          const b = points[j];
+          const distance = Math.abs(a.row - b.row) + Math.abs(a.col - b.col);
+          if (distance === 1) {
+            adjacentEdges.push({ a, b });
+            adjacentPairs.add(`${i}-${j}`);
+          }
+        }
+      }
+
+      // Pour les occurrences non contiguës, on conserve une liaison entre
+      // occurrences successives, sauf si elles sont déjà reliées en ligne droite.
+      const metroEdges = [];
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1];
         const b = points[i];
-        const adjacent = Math.abs(a.row - b.row) + Math.abs(a.col - b.col) === 1;
-        const path = document.createElementNS(ns, "path");
-        path.setAttribute("d", routeFor(a, b, i));
-        path.setAttribute("stroke", color);
-        path.setAttribute("class", `metro-link${adjacent ? " adjacent-link" : ""}`);
-        svg.appendChild(path);
+        const pairKey = `${i - 1}-${i}`;
+        const distance = Math.abs(a.row - b.row) + Math.abs(a.col - b.col);
+        if (distance !== 1 && !adjacentPairs.has(pairKey)) {
+          metroEdges.push({ a, b, index: i });
+        }
       }
+
+      // Aligne réellement les cercles d'une liaison contiguë :
+      // même ordonnée pour deux cases côte à côte, même abscisse
+      // pour deux cases l'une au-dessus de l'autre.
+      const indexByPoint = new Map(points.map((point, index) => [point, index]));
+      const alignX = makeUnionFind(points.length);
+      const alignY = makeUnionFind(points.length);
+
+      adjacentEdges.forEach(({ a, b }) => {
+        const ia = indexByPoint.get(a);
+        const ib = indexByPoint.get(b);
+        if (a.row === b.row) alignY.union(ia, ib);
+        else alignX.union(ia, ib);
+      });
+
+      const xGroups = new Map();
+      const yGroups = new Map();
+
+      points.forEach((point, index) => {
+        const xRoot = alignX.find(index);
+        const yRoot = alignY.find(index);
+        if (!xGroups.has(xRoot)) xGroups.set(xRoot, []);
+        if (!yGroups.has(yRoot)) yGroups.set(yRoot, []);
+        xGroups.get(xRoot).push(point);
+        yGroups.get(yRoot).push(point);
+      });
+
+      const mean = group => group.reduce((sum, point) => sum + point, 0) / group.length;
+      const xTargets = new Map();
+      const yTargets = new Map();
+
+      xGroups.forEach((group, root) => xTargets.set(root, mean(group.map(point => point.x))));
+      yGroups.forEach((group, root) => yTargets.set(root, mean(group.map(point => point.y))));
+
+      points.forEach((point, index) => {
+        const dx = xTargets.get(alignX.find(index)) - point.x;
+        const dy = yTargets.get(alignY.find(index)) - point.y;
+        point.element.style.setProperty("--align-x", `${dx}px`);
+        point.element.style.setProperty("--align-y", `${dy}px`);
+      });
+
+      renderGroups.push({
+        points,
+        adjacentEdges,
+        metroEdges,
+        color: colors[familyOf(Array.from(item.entities))] || colors.other
+      });
+    });
+
+    // Attend que les cercles aient pris leur nouvelle position avant de
+    // calculer les coordonnées des traits.
+    requestAnimationFrame(() => {
+      const updatedCanvasRect = canvas.getBoundingClientRect();
+
+      renderGroups.forEach(({ points, adjacentEdges, metroEdges, color }) => {
+        points.forEach(point => {
+          const rect = point.element.getBoundingClientRect();
+          point.x = rect.left - updatedCanvasRect.left + rect.width / 2;
+          point.y = rect.top - updatedCanvasRect.top + rect.height / 2;
+        });
+
+        // Cas 1 : cases contiguës -> simple trait droit, fin, passant
+        // exactement par le centre des deux cercles alignés.
+        adjacentEdges.forEach(({ a, b }) => {
+          appendPath([[a.x, a.y], [b.x, b.y]], color, "adjacent-link");
+        });
+
+        // Cas 2 : cases non contiguës -> tracé métro avec déport,
+        // plus fin que dans la version précédente.
+        metroEdges.forEach(({ a, b, index }) => {
+          const offset = 18 + (index % 4) * 8;
+          let route;
+
+          if (a.col === b.col) {
+            // Liaison principalement verticale : détour vers la droite.
+            const laneX = Math.max(a.x, b.x) + offset;
+            route = [[a.x, a.y], [laneX, a.y], [laneX, b.y], [b.x, b.y]];
+          } else if (a.row === b.row) {
+            // Liaison principalement horizontale : détour vers le haut.
+            const laneY = Math.min(a.y, b.y) - offset;
+            route = [[a.x, a.y], [a.x, laneY], [b.x, laneY], [b.x, b.y]];
+          } else if (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)) {
+            const laneX = (a.x + b.x) / 2 + (index % 2 ? offset : -offset);
+            route = [[a.x, a.y], [laneX, a.y], [laneX, b.y], [b.x, b.y]];
+          } else {
+            const laneY = (a.y + b.y) / 2 - offset;
+            route = [[a.x, a.y], [a.x, laneY], [b.x, laneY], [b.x, b.y]];
+          }
+
+          appendPath(route, color, "metro-link");
+        });
+      });
     });
   }
 
