@@ -22,21 +22,22 @@ header{padding:10px 14px 8px;background:var(--card);border-bottom:1px solid var(
 .chip i{width:12px;height:12px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.2)}
 .chip.off{opacity:.4;text-decoration:line-through}
 .chip.dir{font-weight:700}
-main{flex:1;overflow:auto;padding:12px 14px;position:relative}
-.mx{display:grid;gap:6px;width:max-content}
-.hd{position:sticky;top:0;z-index:3;background:var(--bg);font-weight:700;padding:6px 4px;text-align:center;align-self:end}
-.rh{position:sticky;left:0;z-index:2;background:var(--bg);font-weight:700;padding:8px;display:flex;align-items:center;border-right:2px solid var(--line)}
-.corner{position:sticky;top:0;left:0;z-index:4;background:var(--bg)}
-.cell{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px}
-.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
-.card{all:unset;box-sizing:border-box;cursor:pointer;border-radius:4px;padding:3px 4px;height:62px;overflow:hidden;display:flex;flex-direction:column;gap:2px;font-size:10px;line-height:1.15;outline-offset:1px}
+main{flex:1;overflow:auto;padding:12px 14px}
+.mx{display:grid;gap:22px 22px;position:relative;min-width:780px;padding:0 16px 16px 0}
+.hd{font-weight:700;padding:4px 2px;text-align:center;align-self:end}
+.rh{font-weight:700;font-size:12px;padding:6px;display:flex;align-items:center}
+.cell{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;min-width:0}
+.col{display:flex;flex-direction:column;gap:5px}
+.simple .col{flex-direction:row;flex-wrap:wrap;gap:5px;justify-content:center;min-height:56px}
+.card{all:unset;box-sizing:border-box;position:relative;z-index:2;cursor:pointer;border-radius:6px;padding:4px 7px;min-height:34px;display:flex;flex-direction:column;gap:1px;font-size:10.5px;line-height:1.2;color:var(--ink);border:1px solid rgba(0,0,0,.12)}
 .card:focus-visible,.dot:focus-visible{outline:2px solid var(--ink)}
-.card b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
-.card span{font-size:8.5px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:auto}
-.simple .grid4{grid-template-columns:repeat(4,28px);justify-content:center;gap:5px}
-.dot{all:unset;box-sizing:border-box;cursor:pointer;border-radius:50%;border:1px solid rgba(0,0,0,.25);display:block}
-.simple .dot{width:28px;height:28px}
-.dot:hover,.card:hover{filter:brightness(.9);box-shadow:0 0 0 2px var(--ink)}
+.card b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
+.card span{font-size:9px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{all:unset;box-sizing:border-box;position:relative;z-index:2;cursor:pointer;border-radius:50%;border:1px solid rgba(0,0,0,.25);display:block}
+.simple .dot{width:22px;height:22px}
+.hl{outline:2px solid var(--ink);outline-offset:1px}
+.lk{position:absolute;left:0;top:0;pointer-events:none;z-index:1;overflow:visible}
+.lk.f g.l:not(.on){opacity:.08}
 .sc{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;align-content:center;padding:8px}
 .axis{font-size:11px;color:var(--mute);font-weight:600}
 .legend-size{display:flex;gap:14px;align-items:flex-end;margin-top:12px;flex-wrap:wrap;color:var(--mute);font-size:11px}
@@ -59,7 +60,7 @@ aside .x{position:absolute;top:10px;right:10px;border:0;background:var(--bg);bor
 <body>
 <header>
   <div class="tabs" role="tablist">
-    <button role="tab" data-v="matrice" aria-selected="true">Matrice</button>
+    <button role="tab" data-v="matrice" aria-selected="true">Cartographie des innovations</button>
     <button role="tab" data-v="simple" aria-selected="false">Vue simplifiée</button>
     <button role="tab" data-v="strat" aria-selected="false">Vue stratégique</button>
   </div>
@@ -73,7 +74,7 @@ aside .x{position:absolute;top:10px;right:10px;border:0;background:var(--bg);bor
 /* ===== Paramètres à ajuster ===== */
 const CFG = {
   // Ordre des colonnes de la matrice (comparaison insensible à la casse/accents non gérés : écrire comme dans Grist)
-  categories: ['Infrastructure','Services','Numérique','Personnes','Gouvernance','Régulation'],
+  categories: ['Infrastructure','Services','Numérique','Personnes','Gouvernance','Régulation'],  // ordre des colonnes (comparaison sans accents ni casse)
   // Axe horizontal de la vue stratégique (du moins au plus mature)
   maturites: ['Exploratoire','En conception','En expérimentation','Validée sur le terrain','Prête à déployer','Déployable immédiatement'],
   // Axe vertical : du moins au plus critique. Vide = tri automatique (chiffre en préfixe, sinon alphabétique)
@@ -83,9 +84,9 @@ const CFG = {
   tailles: [16,24,34,46,60],
   // Nuances par direction (de la plus foncée à la plus claire)
   palettes: {
-    DMR:  ['#0b3d91','#1f6fd1','#4f9be8','#8cc3f2','#bcdcf7'],
-    DTFFP:['#7a5c00','#c99a00','#f0c419','#f7d95c','#fbe9a0'],
-    AUTRE:['#4b5563','#7b8794','#a5adb8','#c9ced6','#e1e4e9']
+    DMR:  ['#7fb0e6','#9cc3ee','#b7d5f4','#cfe4f8','#e3f0fc'],
+    DTFFP:['#f2cf2e','#f7dc5c','#fae686','#fcf0ae','#fef8d4'],
+    AUTRE:['#b9bfc9','#cbd0d8','#dadee4','#e6e9ed','#f0f2f5']
   }
 };
 const FIELDS = [
@@ -117,20 +118,30 @@ function levels(vals,pref){
 function fg(hex){const n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;return (0.299*r+0.587*g+0.114*b)>150?'#10151f':'#fff'}
 function dirKey(d){const u=d.toUpperCase();return u.includes('DTFFP')?'DTFFP':u.includes('DMR')?'DMR':(u.trim()||'AUTRE')}
 
+const nk=v=>String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+let ROWS=[],COLS=[];
+const shade=(hex,f)=>{const n=parseInt(hex.slice(1),16);return '#'+[n>>16,n>>8&255,n&255].map(x=>Math.round(x*f).toString(16).padStart(2,'0')).join('')};
 function build(rows){
   const items=rows.map(r=>({
     id:r.id,name:first(r.innovation)||'(sans nom)',dir:first(r.direction),sd:first(r.sousDirection),
     obj:toList(r.objectif),cat:toList(r.categorie),mat:first(r.maturite),crit:first(r.criticite),cout:first(r.cout)
   }));
+  ROWS=[...new Set(items.flatMap(i=>i.obj))].sort(cmp);
+  COLS=CFG.categories.slice();
+  const colOf=c=>{let k=COLS.findIndex(x=>nk(c).startsWith(nk(x))||nk(x).startsWith(nk(c)));if(k<0){COLS.push(lab(c));k=COLS.length-1}return k};
   const groups={};
   items.forEach(i=>{i.dk=dirKey(i.dir);(groups[i.dk]??=new Set()).add(i.sd)});
   items.forEach(i=>{
     const pal=CFG.palettes[i.dk]||CFG.palettes.AUTRE;
     const idx=[...groups[i.dk]].sort((a,b)=>a.localeCompare(b,'fr')).indexOf(i.sd);
-    i.color=pal[idx%pal.length];i.fg=fg(i.color);i.key=i.dk+'|'+i.sd;
+    i.color=pal[idx%pal.length];i.key=i.dk+'|'+i.sd;
     const c=CFG.couts.map(norm).indexOf(norm(i.cout));
     i.size=c>=0?c:Math.min(4,Math.max(0,(numKey(i.cout)||3)-1));
+    const rr=[...new Set(i.obj.map(o=>ROWS.indexOf(o)))].sort((a,b)=>a-b),cc=[...new Set(i.cat.map(colOf))].sort((a,b)=>a-b);
+    i.pl=rr.flatMap(r=>cc.map(c=>[r,c]));
   });
+  // ordre commun à toutes les cases : les innovations présentes à plusieurs endroits d'abord (elles restent ainsi à peu près alignées)
+  items.slice().sort((a,b)=>b.pl.length-a.pl.length||(a.pl[0]?.[0]??0)-(b.pl[0]?.[0]??0)||(a.pl[0]?.[1]??0)-(b.pl[0]?.[1]??0)||a.name.localeCompare(b.name,'fr')).forEach((i,k)=>i.ord=k);
   return {items,groups};
 }
 
@@ -158,36 +169,86 @@ const vis=()=>ITEMS.filter(i=>!hidden.has(i.key));
 const tipAttr=i=>`data-id="${i.id}"`;
 
 function matrix(simple){
-  const items=vis();
-  const objs=[...new Set(ITEMS.flatMap(i=>i.obj))].sort(cmp);
-  const known=CFG.categories.map(c=>c.toLowerCase());
-  const cats=[...new Set(ITEMS.flatMap(i=>i.cat))].sort((a,b)=>{
-    const x=known.indexOf(a.toLowerCase()),y=known.indexOf(b.toLowerCase());
-    return (x<0?99:x)-(y<0?99:y)||a.localeCompare(b,'fr');
-  });
-  if(!objs.length||!cats.length)return '<div class="empty">Aucune donnée à afficher.</div>';
-  const W=simple?170:300;
-  let h=`<div class="mx ${simple?'simple':''}" style="grid-template-columns:190px repeat(${cats.length},${W}px)"><div class="corner"></div>`;
-  cats.forEach(c=>h+=`<div class="hd">${esc(c)}</div>`);
-  objs.forEach(o=>{
+  const items=vis(),R=ROWS.length,C=COLS.length;
+  if(!R||!C)return '<div class="empty">Aucune donnée à afficher.</div>';
+  let h=`<div class="mx ${simple?'simple':'carto'}" style="grid-template-columns:130px repeat(${C},minmax(0,1fr))"><div></div>`;
+  COLS.forEach(c=>h+=`<div class="hd">${esc(c)}</div>`);
+  ROWS.forEach((o,r)=>{
     h+=`<div class="rh">${esc(o)}</div>`;
-    cats.forEach(c=>{
-      const here=items.filter(i=>i.obj.includes(o)&&i.cat.includes(c));
-      h+=`<div class="cell" style="min-height:${W}px"><div class="grid4">`+here.map(i=>simple
+    COLS.forEach((_,c)=>{
+      const here=items.filter(i=>i.pl.some(p=>p[0]===r&&p[1]===c)).sort((a,b)=>a.ord-b.ord);
+      h+=`<div class="cell" data-r="${r}" data-c="${c}"><div class="col">`+here.map(i=>simple
         ?`<button class="dot" ${tipAttr(i)} style="background:${i.color}" aria-label="${esc(i.name)}"></button>`
-        :`<button class="card" ${tipAttr(i)} style="background:${i.color};color:${i.fg}"><b>${esc(i.name)}</b><span>${esc(i.sd||i.dk)}</span></button>`
+        :`<button class="card" ${tipAttr(i)} style="background:${i.color}"><b>${esc(i.name)}</b><span>${esc(i.sd||i.dk)}</span></button>`
       ).join('')+`</div></div>`;
     });
   });
   return h+'</div>';
 }
 
+/* Liens : les traits ne circulent QUE dans les couloirs entre cases, jamais au-dessus d'une innovation. */
+function rp(p,r){
+  p=p.filter((q,i)=>!i||q[0]!==p[i-1][0]||q[1]!==p[i-1][1]);
+  let d=`M${p[0][0]},${p[0][1]}`;
+  for(let i=1;i<p.length-1;i++){
+    const a=p[i-1],c=p[i],b=p[i+1],l1=Math.hypot(c[0]-a[0],c[1]-a[1]),l2=Math.hypot(b[0]-c[0],b[1]-c[1]),k=Math.min(r,l1/2,l2/2);
+    d+=`L${c[0]-(c[0]-a[0])/l1*k},${c[1]-(c[1]-a[1])/l1*k}Q${c[0]},${c[1]} ${c[0]+(b[0]-c[0])/l2*k},${c[1]+(b[1]-c[1])/l2*k}`;
+  }
+  const z=p[p.length-1];return d+`L${z[0]},${z[1]}`;
+}
+function drawLinks(){
+  const mx=document.querySelector('.mx.carto');if(!mx)return;
+  mx.querySelector('.lk')?.remove();
+  const B=mx.getBoundingClientRect(),R=ROWS.length,C=COLS.length,cr=[];
+  mx.querySelectorAll('.cell').forEach(e=>{const q=e.getBoundingClientRect(),r=+e.dataset.r,c=+e.dataset.c;(cr[r]??=[])[c]={l:q.left-B.left,r:q.right-B.left,t:q.top-B.top,b:q.bottom-B.top}});
+  const xg=[],yg=[];
+  for(let k=0;k<=C;k++)xg[k]=k===0?cr[0][0].l-11:k===C?cr[0][C-1].r+11:(cr[0][k-1].r+cr[0][k].l)/2;
+  for(let j=0;j<=R;j++)yg[j]=j===0?cr[0][0].t-11:j===R?cr[R-1][0].b+11:(cr[j-1][0].b+cr[j][0].t)/2;
+  const lane={},off=k=>{lane[k]=(lane[k]??-1)+1;return ((lane[k]%4)-1.5)*4.5};
+  const chip={};
+  mx.querySelectorAll('.cell [data-id]').forEach(e=>{const c=e.closest('.cell'),q=e.getBoundingClientRect();chip[e.dataset.id+'|'+c.dataset.r+'|'+c.dataset.c]={l:q.left-B.left,r:q.right-B.left,t:q.top-B.top,b:q.bottom-B.top,y:(q.top+q.bottom)/2-B.top}});
+  let out='';
+  vis().forEach(it=>{
+    const P=it.pl;if(P.length<2)return;
+    const inn=[0],E=[];
+    while(inn.length<P.length){let best=null;
+      inn.forEach(i=>P.forEach((q,j)=>{if(inn.includes(j))return;const d=Math.abs(P[i][0]-q[0])+Math.abs(P[i][1]-q[1]);if(!best||d<best[0])best=[d,i,j]}));
+      E.push(best);inn.push(best[2]);}
+    let halos='',bands='',lines='';
+    E.forEach(([d,i,j])=>{
+      let [rA,cA]=P[i],[rB,cB]=P[j];
+      const A=chip[it.id+'|'+rA+'|'+cA],Bc=chip[it.id+'|'+rB+'|'+cB];if(!A||!Bc)return;
+      let kA,kB,eA,eB;
+      if(cA===cB){kA=kB=cA;eA=A.l;eB=Bc.l}
+      else if(cA<cB){kA=cA+1;kB=cB;eA=A.r;eB=Bc.l}
+      else{kA=cA;kB=cB+1;eA=A.l;eB=Bc.r}
+      const xA=xg[kA]+off('v'+kA),pts=[[eA,A.y],[xA,A.y]];
+      if(kA===kB)pts.push([xA,Bc.y]);
+      else{
+        const j2=rA<rB?rA+1:rA>rB?rA:(it.id%2?rA:rA+1),yh=yg[j2]+off('h'+j2),xB=xg[kB]+off('v'+kB);
+        pts.push([xA,yh],[xB,yh],[xB,Bc.y]);
+      }
+      pts.push([eB,Bc.y]);
+      const dd=rp(pts,9);
+      if(d===1){
+        bands+=`<path d="${dd}" fill="none" stroke="${it.color}" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>`;
+        [A,Bc].forEach(q=>halos+=`<rect x="${q.l-4}" y="${q.t-4}" width="${q.r-q.l+8}" height="${q.b-q.t+8}" rx="9" fill="${it.color}"/>`);
+      }else{
+        lines+=`<path d="${dd}" fill="none" stroke="${shade(it.color,.7)}" stroke-width="5.5" stroke-linecap="round"/><path d="${dd}" fill="none" stroke="${it.color}" stroke-width="3" stroke-linecap="round"/>`;
+      }
+    });
+    out+=`<g class="l" data-i="${it.id}"><g opacity=".6">${halos}${bands}</g>${lines}</g>`;
+  });
+  mx.insertAdjacentHTML('afterbegin',`<svg class="lk" width="${mx.scrollWidth}" height="${mx.scrollHeight}">${out}</svg>`);
+}
+new ResizeObserver(()=>drawLinks()).observe($('#app'));
+
 function strat(){
   const items=vis();
   const mats=levels(ITEMS.map(i=>i.mat),CFG.maturites);
   const crits=levels(ITEMS.map(i=>i.crit),CFG.criticites).reverse();
   if(!mats.length||!crits.length)return '<div class="empty">Aucune donnée à afficher.</div>';
-  let h=`<div class="mx" style="grid-template-columns:150px repeat(${mats.length},minmax(150px,1fr));width:100%"><div class="corner axis" style="padding:6px">Criticité ↑ / Maturité →</div>`;
+  let h=`<div class="mx strat" style="grid-template-columns:150px repeat(${mats.length},minmax(0,1fr))"><div class="corner axis" style="padding:6px">Criticité ↑ / Maturité →</div>`;
   mats.forEach(m=>h+=`<div class="hd">${esc(m.l)}</div>`);
   crits.forEach(c=>{
     h+=`<div class="rh">${esc(c.l)}</div>`;
@@ -203,6 +264,7 @@ function strat(){
 
 function render(){
   $('#app').innerHTML=view==='strat'?strat():matrix(view==='simple');
+  requestAnimationFrame(drawLinks);
 }
 document.querySelector('.tabs').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;view=b.dataset.v;
@@ -234,6 +296,16 @@ function open(i){
   $('#panel').classList.add('open');
   try{grist.setCursorPos({rowId:i.id})}catch(_){}
 }
+
+document.addEventListener('mouseover',e=>{
+  document.querySelectorAll('.hl').forEach(x=>x.classList.remove('hl'));
+  document.querySelectorAll('.lk.f').forEach(x=>x.classList.remove('f'));
+  document.querySelectorAll('g.l.on').forEach(x=>x.classList.remove('on'));
+  const t=e.target.closest('[data-id]');if(!t||view==='strat')return;
+  const id=t.dataset.id;
+  document.querySelectorAll(`[data-id="${id}"]`).forEach(x=>x.classList.add('hl'));
+  const lk=document.querySelector('.lk');if(lk){lk.classList.add('f');lk.querySelectorAll(`g.l[data-i="${id}"]`).forEach(g=>g.classList.add('on'))}
+});
 
 /* ===== Grist ===== */
 grist.ready({requiredAccess:'read table',columns:FIELDS});
