@@ -283,7 +283,7 @@ function strat(){
         `<button class="dot${cls(x)}" ${tipAttr(x)} style="background:${x.color};--s:${CFG.tailles[x.size]}px" data-s="${CFG.tailles[x.size]}" aria-label="${esc(x.name)}"></button>`).join('')+`</div>`;
     });
   });
-  h+=`<div class="xtitle" style="grid-row:${K+1};grid-column:2/span ${M}"><span>−</span><b>Maturité</b><span>+</span></div></div>`;
+  h+=`<div class="xtitle" style="grid-row:${K+1};grid-column:2/span ${M}"><span>+</span><b>Maturité</b><span>-</span></div></div>`;
   h+='<div class="legend-size"><span>Taille = coût :</span>'+CFG.couts.map((c,k)=>`<div><i style="--s:${CFG.tailles[k]}px"></i>${esc(c)}</div>`).join('')+'</div>';
   return h;
 }
