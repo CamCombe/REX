@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
 <style>
-:root{--ink:#1d2433;--mute:#6b7385;--line:#d9dde6;--bg:#f6f7fa;--card:#fff}
+:root{--ink:#1d2433;--mute:#6b7385;--line:#d9dde6;--bg:#fff;--grid:#e1e4ea;--card:#fff}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{font:13px/1.35 'Public Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
@@ -22,23 +22,32 @@ header{padding:10px 14px 8px;background:var(--card);border-bottom:1px solid var(
 .chip i{width:12px;height:12px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.2)}
 .chip.off{opacity:.4;text-decoration:line-through}
 .chip.dir{font-weight:700}
-main{flex:1;overflow:auto;padding:12px 14px}
-.mx{display:grid;gap:22px 22px;position:relative;min-width:780px;padding:0 16px 16px 0}
-.hd{font-weight:700;padding:4px 2px;text-align:center;align-self:end}
-.rh{font-weight:700;font-size:12px;padding:6px;display:flex;align-items:center}
-.cell{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;min-width:0}
+main{flex:1;overflow:auto;padding:16px 16px 12px;background:#fff}
+.mx{display:grid;gap:0;position:relative;min-width:780px;padding:0 16px 16px 0;background:#fff}
+.hd{font-weight:700;font-size:12px;padding:12px 4px 6px;text-align:center;display:flex;align-items:flex-start;justify-content:center}
+.rh{font-weight:700;font-size:12px;padding:6px 16px 6px 4px;display:flex;align-items:center;justify-content:flex-end;text-align:right;border-right:2px solid var(--ink)}
+.cell{background:#fff;padding:12px 14px;min-width:0;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
+.cell.t0{border-top:1px solid var(--grid)}
+.cell.ax{border-bottom:2px solid var(--ink)}
+.ytitle,.xtitle{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mute);font-weight:700}
+.ytitle{flex-direction:column;padding:4px 0}
+.ytitle b{writing-mode:vertical-rl;transform:rotate(180deg);color:var(--ink);font-size:12px}
+.xtitle{padding:0 6px}.xtitle b{color:var(--ink);font-size:12px}
 .col{display:flex;flex-direction:column;gap:5px}
-.simple .col{flex-direction:row;flex-wrap:wrap;gap:5px;justify-content:center;min-height:56px}
+.simple .col{align-items:center;gap:3px;min-height:16px}
 .card{all:unset;box-sizing:border-box;position:relative;z-index:2;cursor:pointer;border-radius:6px;padding:4px 7px;min-height:34px;display:flex;flex-direction:column;gap:1px;font-size:10.5px;line-height:1.2;color:var(--ink);border:1px solid rgba(0,0,0,.12)}
 .card:focus-visible,.dot:focus-visible{outline:2px solid var(--ink)}
 .card b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
 .card span{font-size:9px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dot{all:unset;box-sizing:border-box;position:relative;z-index:2;cursor:pointer;border-radius:50%;border:1px solid rgba(0,0,0,.25);display:block}
-.simple .dot{width:22px;height:22px}
-.hl{outline:2px solid var(--ink);outline-offset:1px}
+.simple .dot{width:13px;height:13px}
+.hl{outline:2px solid var(--mute);outline-offset:1px}
+.sel{outline:2px solid var(--ink);outline-offset:2px}
+.dim{filter:grayscale(1);opacity:.22}
 .lk{position:absolute;left:0;top:0;pointer-events:none;z-index:1;overflow:visible}
-.lk.f g.l:not(.on){opacity:.08}
-.sc{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;align-content:center;padding:8px}
+#q{margin-left:auto;font:13px 'Public Sans',sans-serif;border:1px solid var(--line);border-radius:6px;padding:6px 10px;width:280px;max-width:42vw}
+#cnt{color:var(--mute);font-size:12px;align-self:center;margin-left:8px;white-space:nowrap}
+.sc{min-height:84px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;align-content:center}
 .axis{font-size:11px;color:var(--mute);font-weight:600}
 .legend-size{display:flex;gap:14px;align-items:flex-end;margin-top:12px;flex-wrap:wrap;color:var(--mute);font-size:11px}
 .legend-size div{display:flex;flex-direction:column;align-items:center;gap:3px}
@@ -63,6 +72,7 @@ aside .x{position:absolute;top:10px;right:10px;border:0;background:var(--bg);bor
     <button role="tab" data-v="matrice" aria-selected="true">Cartographie des innovations</button>
     <button role="tab" data-v="simple" aria-selected="false">Vue simplifiée</button>
     <button role="tab" data-v="strat" aria-selected="false">Vue stratégique</button>
+    <input id="q" type="search" placeholder="Rechercher dans toutes les colonnes…" aria-label="Rechercher"><span id="cnt"></span>
   </div>
   <div class="filters" id="filters"></div>
 </header>
@@ -82,6 +92,7 @@ const CFG = {
   // Classes de coût, de la plus petite à la plus grande taille de cercle
   couts: ['Coût faible','Coût modéré','Coût significatif','Coût élevé','Investissement majeur'],
   tailles: [16,24,34,46,60],
+  zeroEnBas: true, // true : objectif n°1 en bas (origine en bas à gauche) ; false : n°1 en haut
   // Nuances par direction (de la plus foncée à la plus claire)
   palettes: {
     DMR:  ['#7fb0e6','#9cc3ee','#b7d5f4','#cfe4f8','#e3f0fc'],
@@ -100,7 +111,7 @@ const FIELDS = [
   {name:'cout',title:'Coût',type:'Any'}
 ];
 
-let ITEMS=[], view='matrice', hidden=new Set();
+let ITEMS=[], view='matrice', hidden=new Set(), SEL=null, Q='';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const toList=v=>Array.isArray(v)?v.filter(x=>x!=='L'&&x!==''&&x!=null).map(String):(v==null||v===''?[]:[String(v)]);
@@ -122,11 +133,13 @@ const nk=v=>String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCas
 let ROWS=[],COLS=[];
 const shade=(hex,f)=>{const n=parseInt(hex.slice(1),16);return '#'+[n>>16,n>>8&255,n&255].map(x=>Math.round(x*f).toString(16).padStart(2,'0')).join('')};
 function build(rows){
-  const items=rows.map(r=>({
+  const items=rows.map(([r,raw])=>({
     id:r.id,name:first(r.innovation)||'(sans nom)',dir:first(r.direction),sd:first(r.sousDirection),
-    obj:toList(r.objectif),cat:toList(r.categorie),mat:first(r.maturite),crit:first(r.criticite),cout:first(r.cout)
+    obj:toList(r.objectif),cat:toList(r.categorie),mat:first(r.maturite),crit:first(r.criticite),cout:first(r.cout),
+    hay:nk(Object.entries(raw).filter(([k])=>k!=='id').map(([,v])=>Array.isArray(v)?v.filter(x=>x!=='L').join(' '):v).join(' '))
   }));
   ROWS=[...new Set(items.flatMap(i=>i.obj))].sort(cmp);
+  if(CFG.zeroEnBas)ROWS.reverse();
   COLS=CFG.categories.slice();
   const colOf=c=>{let k=COLS.findIndex(x=>nk(c).startsWith(nk(x))||nk(x).startsWith(nk(c)));if(k<0){COLS.push(lab(c));k=COLS.length-1}return k};
   const groups={};
@@ -165,24 +178,26 @@ $('#filters').addEventListener('click',e=>{
 });
 
 /* ===== Vues ===== */
-const vis=()=>ITEMS.filter(i=>!hidden.has(i.key));
+const vis=()=>ITEMS.filter(i=>!hidden.has(i.key)&&(!Q||Q.split(/\s+/).every(t=>i.hay.includes(t))));
+const cls=i=>SEL==null?'':(String(i.id)===SEL?' sel':' dim');
 const tipAttr=i=>`data-id="${i.id}"`;
 
 function matrix(simple){
   const items=vis(),R=ROWS.length,C=COLS.length;
   if(!R||!C)return '<div class="empty">Aucune donnée à afficher.</div>';
-  let h=`<div class="mx ${simple?'simple':'carto'}" style="grid-template-columns:130px repeat(${C},minmax(0,1fr))"><div></div>`;
-  COLS.forEach(c=>h+=`<div class="hd">${esc(c)}</div>`);
+  let h=`<div class="mx ${simple?'simple':'carto'}" style="grid-template-columns:150px repeat(${C},minmax(0,1fr))">`;
   ROWS.forEach((o,r)=>{
     h+=`<div class="rh">${esc(o)}</div>`;
     COLS.forEach((_,c)=>{
       const here=items.filter(i=>i.pl.some(p=>p[0]===r&&p[1]===c)).sort((a,b)=>a.ord-b.ord);
-      h+=`<div class="cell" data-r="${r}" data-c="${c}"><div class="col">`+here.map(i=>simple
-        ?`<button class="dot" ${tipAttr(i)} style="background:${i.color}" aria-label="${esc(i.name)}"></button>`
-        :`<button class="card" ${tipAttr(i)} style="background:${i.color}"><b>${esc(i.name)}</b><span>${esc(i.sd||i.dk)}</span></button>`
+      h+=`<div class="cell${r===0?' t0':''}${r===R-1?' ax':''}" data-r="${r}" data-c="${c}"><div class="col">`+here.map(i=>simple
+        ?`<button class="dot${cls(i)}" ${tipAttr(i)} style="background:${i.color}" aria-label="${esc(i.name)}"></button>`
+        :`<button class="card${cls(i)}" ${tipAttr(i)} style="background:${i.color}"><b>${esc(i.name)}</b><span>${esc(i.sd||i.dk)}</span></button>`
       ).join('')+`</div></div>`;
     });
   });
+  h+='<div></div>';
+  COLS.forEach(c=>h+=`<div class="hd">${esc(c)}</div>`);
   return h+'</div>';
 }
 
@@ -197,24 +212,24 @@ function rp(p,r){
   const z=p[p.length-1];return d+`L${z[0]},${z[1]}`;
 }
 function drawLinks(){
-  const mx=document.querySelector('.mx.carto');if(!mx)return;
-  mx.querySelector('.lk')?.remove();
+  const mx=document.querySelector('.mx.carto,.mx.simple');if(!mx)return;
+  mx.querySelector('.lk')?.remove();if(SEL==null)return;
   const B=mx.getBoundingClientRect(),R=ROWS.length,C=COLS.length,cr=[];
   mx.querySelectorAll('.cell').forEach(e=>{const q=e.getBoundingClientRect(),r=+e.dataset.r,c=+e.dataset.c;(cr[r]??=[])[c]={l:q.left-B.left,r:q.right-B.left,t:q.top-B.top,b:q.bottom-B.top}});
   const xg=[],yg=[];
-  for(let k=0;k<=C;k++)xg[k]=k===0?cr[0][0].l-11:k===C?cr[0][C-1].r+11:(cr[0][k-1].r+cr[0][k].l)/2;
-  for(let j=0;j<=R;j++)yg[j]=j===0?cr[0][0].t-11:j===R?cr[R-1][0].b+11:(cr[j-1][0].b+cr[j][0].t)/2;
+  for(let k=0;k<=C;k++)xg[k]=k===0?cr[0][0].l:k===C?cr[0][C-1].r:(cr[0][k-1].r+cr[0][k].l)/2;
+  for(let j=0;j<=R;j++)yg[j]=j===0?cr[0][0].t:j===R?cr[R-1][0].b:(cr[j-1][0].b+cr[j][0].t)/2;
   const lane={},off=k=>{lane[k]=(lane[k]??-1)+1;return ((lane[k]%4)-1.5)*4.5};
   const chip={};
   mx.querySelectorAll('.cell [data-id]').forEach(e=>{const c=e.closest('.cell'),q=e.getBoundingClientRect();chip[e.dataset.id+'|'+c.dataset.r+'|'+c.dataset.c]={l:q.left-B.left,r:q.right-B.left,t:q.top-B.top,b:q.bottom-B.top,y:(q.top+q.bottom)/2-B.top}});
   let out='';
-  vis().forEach(it=>{
+  vis().filter(it=>String(it.id)===SEL).forEach(it=>{
     const P=it.pl;if(P.length<2)return;
     const inn=[0],E=[];
     while(inn.length<P.length){let best=null;
       inn.forEach(i=>P.forEach((q,j)=>{if(inn.includes(j))return;const d=Math.abs(P[i][0]-q[0])+Math.abs(P[i][1]-q[1]);if(!best||d<best[0])best=[d,i,j]}));
       E.push(best);inn.push(best[2]);}
-    let halos='',bands='',lines='';
+    let lines='';
     E.forEach(([d,i,j])=>{
       let [rA,cA]=P[i],[rB,cB]=P[j];
       const A=chip[it.id+'|'+rA+'|'+cA],Bc=chip[it.id+'|'+rB+'|'+cB];if(!A||!Bc)return;
@@ -230,14 +245,9 @@ function drawLinks(){
       }
       pts.push([eB,Bc.y]);
       const dd=rp(pts,9);
-      if(d===1){
-        bands+=`<path d="${dd}" fill="none" stroke="${it.color}" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>`;
-        [A,Bc].forEach(q=>halos+=`<rect x="${q.l-4}" y="${q.t-4}" width="${q.r-q.l+8}" height="${q.b-q.t+8}" rx="9" fill="${it.color}"/>`);
-      }else{
-        lines+=`<path d="${dd}" fill="none" stroke="${shade(it.color,.7)}" stroke-width="5.5" stroke-linecap="round"/><path d="${dd}" fill="none" stroke="${it.color}" stroke-width="3" stroke-linecap="round"/>`;
-      }
+      lines+=`<path d="${dd}" fill="none" stroke="${shade(it.color,.7)}" stroke-width="5.5" stroke-linecap="round"/><path d="${dd}" fill="none" stroke="${it.color}" stroke-width="3" stroke-linecap="round"/>`;
     });
-    out+=`<g class="l" data-i="${it.id}"><g opacity=".6">${halos}${bands}</g>${lines}</g>`;
+    out+=`<g class="l" data-i="${it.id}">${lines}</g>`;
   });
   mx.insertAdjacentHTML('afterbegin',`<svg class="lk" width="${mx.scrollWidth}" height="${mx.scrollHeight}">${out}</svg>`);
 }
@@ -246,26 +256,32 @@ new ResizeObserver(()=>drawLinks()).observe($('#app'));
 function strat(){
   const items=vis();
   const mats=levels(ITEMS.map(i=>i.mat),CFG.maturites);
-  const crits=levels(ITEMS.map(i=>i.crit),CFG.criticites).reverse();
-  if(!mats.length||!crits.length)return '<div class="empty">Aucune donnée à afficher.</div>';
-  let h=`<div class="mx strat" style="grid-template-columns:150px repeat(${mats.length},minmax(0,1fr))"><div class="corner axis" style="padding:6px">Criticité ↑ / Maturité →</div>`;
-  mats.forEach(m=>h+=`<div class="hd">${esc(m.l)}</div>`);
-  crits.forEach(c=>{
-    h+=`<div class="rh">${esc(c.l)}</div>`;
-    mats.forEach(m=>{
-      const here=items.filter(i=>norm(i.mat)===m.n&&norm(i.crit)===c.n);
-      h+=`<div class="cell sc" style="min-height:110px">`+here.map(i=>{const s=CFG.tailles[i.size];
-        return `<button class="dot" ${tipAttr(i)} style="background:${i.color};width:${s}px;height:${s}px" aria-label="${esc(i.name)}"></button>`}).join('')+`</div>`;
+  let crits=levels(ITEMS.map(i=>i.crit),CFG.criticites);
+  if(!crits.length)crits=[1,2,3,4].map(k=>({n:'xxx'+k,l:'XXX'}));
+  const M=mats.length,K=crits.length;
+  if(!M)return '<div class="empty">Aucune donnée à afficher.</div>';
+  let h=`<div class="mx strat" style="grid-template-columns:30px 170px repeat(${M},minmax(0,1fr))">`;
+  h+=`<div class="ytitle" style="grid-row:1/span ${K};grid-column:1"><span>+</span><b>Criticité</b><span>−</span></div>`;
+  crits.slice().reverse().forEach((c,i)=>{
+    h+=`<div class="rh" style="grid-row:${i+1};grid-column:2">${K-i}. ${esc(c.l)}</div>`;
+    mats.forEach((m,j)=>{
+      const here=items.filter(x=>norm(x.mat)===m.n&&norm(x.crit)===c.n);
+      h+=`<div class="cell sc${i===0?' t0':''}${i===K-1?' ax':''}" style="grid-row:${i+1};grid-column:${j+3}">`+here.map(x=>{const s=CFG.tailles[x.size];
+        return `<button class="dot${cls(x)}" ${tipAttr(x)} style="background:${x.color};width:${s}px;height:${s}px" aria-label="${esc(x.name)}"></button>`}).join('')+`</div>`;
     });
   });
-  h+='</div><div class="legend-size"><span>Taille = coût :</span>'+CFG.couts.map((c,k)=>`<div><i style="width:${CFG.tailles[k]}px;height:${CFG.tailles[k]}px"></i>${esc(c)}</div>`).join('')+'</div>';
+  mats.forEach((m,j)=>h+=`<div class="hd" style="grid-row:${K+1};grid-column:${j+3}">${j+1}. ${esc(m.l)}</div>`);
+  h+=`<div class="xtitle" style="grid-row:${K+2};grid-column:3/span ${M}"><span>−</span><b>Maturité</b><span>+</span></div></div>`;
+  h+='<div class="legend-size"><span>Taille = coût :</span>'+CFG.couts.map((c,k)=>`<div><i style="width:${CFG.tailles[k]}px;height:${CFG.tailles[k]}px"></i>${esc(c)}</div>`).join('')+'</div>';
   return h;
 }
 
 function render(){
   $('#app').innerHTML=view==='strat'?strat():matrix(view==='simple');
+  $('#cnt').textContent=vis().length+' / '+ITEMS.length+' innovations';
   requestAnimationFrame(drawLinks);
 }
+$('#q').addEventListener('input',e=>{Q=nk(e.target.value);render()});
 document.querySelector('.tabs').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;view=b.dataset.v;
   document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));render();
@@ -281,12 +297,13 @@ document.addEventListener('mousemove',e=>{
   tip.style.display='block';
   tip.style.left=Math.min(e.clientX+14,innerWidth-270)+'px';tip.style.top=(e.clientY+14)+'px';
 });
+function clearSel(){SEL=null;$('#panel').classList.remove('open');render()}
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-id]');
-  if(t){open(byId(t.dataset.id));return}
-  if(e.target.closest('.x'))$('#panel').classList.remove('open');
+  if(t){const id=String(t.dataset.id);if(SEL===id){clearSel()}else{SEL=id;render();open(byId(id))}return}
+  if(e.target.closest('.x')||(e.target.closest('main')&&SEL!=null))clearSel();
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#panel').classList.remove('open')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&SEL!=null)clearSel()});
 function open(i){
   if(!i)return;
   const L=n=>FIELDS.find(f=>f.name===n).title;
@@ -299,18 +316,14 @@ function open(i){
 
 document.addEventListener('mouseover',e=>{
   document.querySelectorAll('.hl').forEach(x=>x.classList.remove('hl'));
-  document.querySelectorAll('.lk.f').forEach(x=>x.classList.remove('f'));
-  document.querySelectorAll('g.l.on').forEach(x=>x.classList.remove('on'));
-  const t=e.target.closest('[data-id]');if(!t||view==='strat')return;
-  const id=t.dataset.id;
-  document.querySelectorAll(`[data-id="${id}"]`).forEach(x=>x.classList.add('hl'));
-  const lk=document.querySelector('.lk');if(lk){lk.classList.add('f');lk.querySelectorAll(`g.l[data-i="${id}"]`).forEach(g=>g.classList.add('on'))}
+  const t=e.target.closest('[data-id]');if(!t)return;
+  document.querySelectorAll(`[data-id="${t.dataset.id}"]`).forEach(x=>x.classList.add('hl'));
 });
 
 /* ===== Grist ===== */
 grist.ready({requiredAccess:'read table',columns:FIELDS});
 grist.onRecords(rows=>{
-  const mapped=rows.map(r=>grist.mapColumnNames(r)).filter(Boolean);
+  const mapped=rows.map(r=>[grist.mapColumnNames(r),r]).filter(p=>p[0]);
   if(!mapped.length&&rows.length)return;
   const b=build(mapped);ITEMS=b.items;GROUPS=b.groups;
   renderFilters();render();
