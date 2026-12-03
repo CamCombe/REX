@@ -275,7 +275,7 @@ function strat(){
   const M=mats.length,K=crits.length;
   if(!M)return '<div class="empty">Aucune donnée à afficher.</div>';
   let h=`<div class="mx strat" style="grid-template-columns:30px repeat(${M},minmax(0,1fr));grid-template-rows:repeat(${K},minmax(0,1fr)) auto">`;
-  h+=`<div class="ytitle" style="grid-row:1/span ${K};grid-column:1"><span>+</span><b>Criticité</b><span>−</span></div>`;
+  h+=`<div class="ytitle" style="grid-row:1/span ${K};grid-column:1"><span>+</span><b>Criticité de l'innovation</b><span>−</span></div>`;
   crits.slice().reverse().forEach((c,i)=>{
     mats.forEach((m,j)=>{
       const here=items.filter(x=>norm(x.mat)===m.n&&norm(x.crit)===c.n);
