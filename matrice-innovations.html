@@ -283,7 +283,7 @@ function strat(){
         `<button class="dot${cls(x)}" ${tipAttr(x)} style="background:${x.color};--s:${CFG.tailles[x.size]}px" data-s="${CFG.tailles[x.size]}" aria-label="${esc(x.name)}"></button>`).join('')+`</div>`;
     });
   });
-  h+=`<div class="xtitle" style="grid-row:${K+1};grid-column:2/span ${M}"><span>+</span><b>Maturité</b><span>-</span></div></div>`;
+  h+=`<div class="xtitle" style="grid-row:${K+1};grid-column:2/span ${M}"><span>+</span><b>Maturité de l'innovation</b><span>-</span></div></div>`;
   h+='<div class="legend-size"><span>Taille = coût :</span>'+CFG.couts.map((c,k)=>`<div><i style="--s:${CFG.tailles[k]}px"></i>${esc(c)}</div>`).join('')+'</div>';
   return h;
 }
@@ -323,7 +323,7 @@ document.addEventListener('mousemove',e=>{
   const t=e.target.closest('[data-id]');
   if(!t){tip.style.display='none';return}
   const i=byId(t.dataset.id);if(!i)return;
-  tip.innerHTML=`<b>${esc(i.name)}</b><small>${esc(i.dk)}${i.sd?' · '+esc(i.sd):''}</small>`+(view==='strat'?`<small>Maturité : ${esc(lab(i.mat))||'—'}</small><small>Criticité : ${esc(lab(i.crit))||'—'}</small><small>${esc(lab(i.cout))}</small>`:'');
+  tip.innerHTML=`<b>${esc(i.name)}</b><small>${esc(i.dk)}${i.sd?' · '+esc(i.sd):''}</small>`+(view==='strat'?`<small>Maturité de l'innovation : ${esc(lab(i.mat))||'—'}</small><small>Criticité : ${esc(lab(i.crit))||'—'}</small><small>${esc(lab(i.cout))}</small>`:'');
   tip.style.display='block';
   tip.style.left=Math.min(e.clientX+14,innerWidth-270)+'px';tip.style.top=(e.clientY+14)+'px';
 });
