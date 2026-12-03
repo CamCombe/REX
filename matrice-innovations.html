@@ -22,25 +22,33 @@ header{padding:10px 14px 8px;background:var(--card);border-bottom:1px solid var(
 .chip i{width:12px;height:12px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.2)}
 .chip.off{opacity:.4;text-decoration:line-through}
 .chip.dir{font-weight:700}
-main{flex:1;overflow:auto;padding:16px 16px 12px;background:#fff}
+main{flex:1;min-height:0;overflow:auto;padding:16px 16px 12px;background:#fff}
 .mx{display:grid;gap:0;position:relative;min-width:780px;padding:0 16px 16px 0;background:#fff}
-.hd{font-weight:700;font-size:12px;padding:12px 4px 6px;text-align:center;display:flex;align-items:flex-start;justify-content:center}
+.hd{font-weight:700;font-size:12px;padding:10px 4px 12px;text-align:center;display:flex;align-items:center;justify-content:center}
+.carto .hd,.carto .corner{position:sticky;top:0;z-index:5;background:#fff}
+.carto .hd,.carto .corner,.simple .hd,.simple .corner{border-bottom:2px solid var(--ink)}
+.fit{display:flex;flex-direction:column;overflow:hidden}
+.fit .mx{flex:1;min-height:0;min-width:0}
+.fit .cell{overflow:hidden}
+.fit .sc{min-height:0}
+.strat .dot{width:calc(var(--s)*var(--f,1));height:calc(var(--s)*var(--f,1))}
+.strat .ytitle{border-right:2px solid var(--ink)}
 .rh{font-weight:700;font-size:12px;padding:6px 16px 6px 4px;display:flex;align-items:center;justify-content:flex-end;text-align:right;border-right:2px solid var(--ink)}
 .cell{background:#fff;padding:12px 14px;min-width:0;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
 .cell.t0{border-top:1px solid var(--grid)}
-.cell.ax{border-bottom:2px solid var(--ink)}
+.strat .cell.ax{border-bottom:2px solid var(--ink)}
 .ytitle,.xtitle{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mute);font-weight:700}
 .ytitle{flex-direction:column;padding:4px 0}
 .ytitle b{writing-mode:vertical-rl;transform:rotate(180deg);color:var(--ink);font-size:12px}
 .xtitle{padding:0 6px}.xtitle b{color:var(--ink);font-size:12px}
 .col{display:flex;flex-direction:column;gap:5px}
-.simple .col{align-items:center;gap:3px;min-height:16px}
+.simple .col{flex-direction:row;flex-wrap:wrap;align-content:flex-start;gap:3px}
 .card{all:unset;box-sizing:border-box;position:relative;z-index:2;cursor:pointer;border-radius:6px;padding:4px 7px;min-height:34px;display:flex;flex-direction:column;gap:1px;font-size:10.5px;line-height:1.2;color:var(--ink);border:1px solid rgba(0,0,0,.12)}
 .card:focus-visible,.dot:focus-visible{outline:2px solid var(--ink)}
 .card b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
 .card span{font-size:9px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dot{all:unset;box-sizing:border-box;position:relative;z-index:2;cursor:pointer;border-radius:50%;border:1px solid rgba(0,0,0,.25);display:block}
-.simple .dot{width:13px;height:13px}
+.simple .dot{width:var(--ds,13px);height:var(--ds,13px)}
 .hl{outline:2px solid var(--mute);outline-offset:1px}
 .sel{outline:2px solid var(--ink);outline-offset:2px}
 .dim{filter:grayscale(1);opacity:.22}
@@ -51,7 +59,7 @@ main{flex:1;overflow:auto;padding:16px 16px 12px;background:#fff}
 .axis{font-size:11px;color:var(--mute);font-weight:600}
 .legend-size{display:flex;gap:14px;align-items:flex-end;margin-top:12px;flex-wrap:wrap;color:var(--mute);font-size:11px}
 .legend-size div{display:flex;flex-direction:column;align-items:center;gap:3px}
-.legend-size i{background:#9aa3b5;border-radius:50%;display:block}
+.legend-size i{background:#9aa3b5;border-radius:50%;display:block;width:calc(var(--s)*var(--f,1));height:calc(var(--s)*var(--f,1))}
 .empty{color:var(--mute);padding:30px;text-align:center}
 #tip{position:fixed;z-index:20;pointer-events:none;background:var(--ink);color:#fff;padding:6px 9px;border-radius:6px;font-size:12px;max-width:260px;display:none}
 #tip small{opacity:.8;display:block}
@@ -92,6 +100,8 @@ const CFG = {
   // Classes de coût, de la plus petite à la plus grande taille de cercle
   couts: ['Coût faible','Coût modéré','Coût significatif','Coût élevé','Investissement majeur'],
   tailles: [16,24,34,46,60],
+  maturiteInversee: true, // vue stratégique : le plus mature (prêt à déployer) au plus près du zéro
+  synonymes: {ia:['intelligence artificielle']}, // recherche : un mot ↔ expressions équivalentes
   zeroEnBas: true, // true : objectif n°1 en bas (origine en bas à gauche) ; false : n°1 en haut
   // Nuances par direction (de la plus foncée à la plus claire)
   palettes: {
@@ -108,7 +118,8 @@ const FIELDS = [
   {name:'categorie',title:'Catégorie',type:'Any'},
   {name:'maturite',title:'Maturité de l\'innovation',type:'Any'},
   {name:'criticite',title:'Caractère critique pour la DGITM',type:'Any'},
-  {name:'cout',title:'Coût',type:'Any'}
+  {name:'cout',title:'Coût',type:'Any'},
+  {name:'tags',title:'Tags',type:'Any',optional:true}
 ];
 
 let ITEMS=[], view='matrice', hidden=new Set(), SEL=null, Q='';
@@ -135,8 +146,8 @@ const shade=(hex,f)=>{const n=parseInt(hex.slice(1),16);return '#'+[n>>16,n>>8&2
 function build(rows){
   const items=rows.map(([r,raw])=>({
     id:r.id,name:first(r.innovation)||'(sans nom)',dir:first(r.direction),sd:first(r.sousDirection),
-    obj:toList(r.objectif),cat:toList(r.categorie),mat:first(r.maturite),crit:first(r.criticite),cout:first(r.cout),
-    hay:nk(Object.entries(raw).filter(([k])=>k!=='id').map(([,v])=>Array.isArray(v)?v.filter(x=>x!=='L').join(' '):v).join(' '))
+    obj:toList(r.objectif),cat:toList(r.categorie),mat:first(r.maturite),crit:first(r.criticite),cout:first(r.cout),tags:toList(r.tags),
+    hay:' '+nk(Object.entries(raw).filter(([k])=>k!=='id').map(([,v])=>Array.isArray(v)?v.filter(x=>x!=='L').join(' '):v).join(' ')+' '+toList(r.tags).join(' ')).replace(/[^a-z0-9]+/g,' ')+' '
   }));
   ROWS=[...new Set(items.flatMap(i=>i.obj))].sort(cmp);
   if(CFG.zeroEnBas)ROWS.reverse();
@@ -178,26 +189,28 @@ $('#filters').addEventListener('click',e=>{
 });
 
 /* ===== Vues ===== */
-const vis=()=>ITEMS.filter(i=>!hidden.has(i.key)&&(!Q||Q.split(/\s+/).every(t=>i.hay.includes(t))));
+const tok=v=>nk(v).replace(/[^a-z0-9]+/g,' ').trim();
+// un mot cherché doit correspondre au DÉBUT d'un mot ; les mots de 3 lettres ou moins doivent être un mot entier (« ia » ne trouve plus « fiabilité »)
+const hit=(h,t)=>[t,...(CFG.synonymes[t]||[]).map(tok)].some(f=>f.length<=3?h.includes(' '+f+' '):h.includes(' '+f));
+const vis=()=>ITEMS.filter(i=>!hidden.has(i.key)&&(!Q||Q.split(' ').every(t=>hit(i.hay,t))));
 const cls=i=>SEL==null?'':(String(i.id)===SEL?' sel':' dim');
 const tipAttr=i=>`data-id="${i.id}"`;
 
 function matrix(simple){
   const items=vis(),R=ROWS.length,C=COLS.length;
   if(!R||!C)return '<div class="empty">Aucune donnée à afficher.</div>';
-  let h=`<div class="mx ${simple?'simple':'carto'}" style="grid-template-columns:150px repeat(${C},minmax(0,1fr))">`;
+  let h=`<div class="mx ${simple?'simple':'carto'}" style="grid-template-columns:150px repeat(${C},minmax(0,1fr));${simple?`grid-template-rows:auto repeat(${R},minmax(0,1fr))`:''}"><div class="corner"></div>`;
+  COLS.forEach(c=>h+=`<div class="hd">${esc(c)}</div>`);
   ROWS.forEach((o,r)=>{
     h+=`<div class="rh">${esc(o)}</div>`;
     COLS.forEach((_,c)=>{
       const here=items.filter(i=>i.pl.some(p=>p[0]===r&&p[1]===c)).sort((a,b)=>a.ord-b.ord);
-      h+=`<div class="cell${r===0?' t0':''}${r===R-1?' ax':''}" data-r="${r}" data-c="${c}"><div class="col">`+here.map(i=>simple
+      h+=`<div class="cell" data-r="${r}" data-c="${c}"><div class="col">`+here.map(i=>simple
         ?`<button class="dot${cls(i)}" ${tipAttr(i)} style="background:${i.color}" aria-label="${esc(i.name)}"></button>`
         :`<button class="card${cls(i)}" ${tipAttr(i)} style="background:${i.color}"><b>${esc(i.name)}</b><span>${esc(i.sd||i.dk)}</span></button>`
       ).join('')+`</div></div>`;
     });
   });
-  h+='<div></div>';
-  COLS.forEach(c=>h+=`<div class="hd">${esc(c)}</div>`);
   return h+'</div>';
 }
 
@@ -212,7 +225,7 @@ function rp(p,r){
   const z=p[p.length-1];return d+`L${z[0]},${z[1]}`;
 }
 function drawLinks(){
-  const mx=document.querySelector('.mx.carto,.mx.simple');if(!mx)return;
+  const mx=document.querySelector('.mx.carto');if(!mx)return;
   mx.querySelector('.lk')?.remove();if(SEL==null)return;
   const B=mx.getBoundingClientRect(),R=ROWS.length,C=COLS.length,cr=[];
   mx.querySelectorAll('.cell').forEach(e=>{const q=e.getBoundingClientRect(),r=+e.dataset.r,c=+e.dataset.c;(cr[r]??=[])[c]={l:q.left-B.left,r:q.right-B.left,t:q.top-B.top,b:q.bottom-B.top}});
@@ -251,37 +264,54 @@ function drawLinks(){
   });
   mx.insertAdjacentHTML('afterbegin',`<svg class="lk" width="${mx.scrollWidth}" height="${mx.scrollHeight}">${out}</svg>`);
 }
-new ResizeObserver(()=>drawLinks()).observe($('#app'));
+new ResizeObserver(()=>{fit();drawLinks()}).observe($('#app'));
 
 function strat(){
   const items=vis();
   const mats=levels(ITEMS.map(i=>i.mat),CFG.maturites);
+  if(CFG.maturiteInversee)mats.reverse();
   let crits=levels(ITEMS.map(i=>i.crit),CFG.criticites);
   if(!crits.length)crits=[1,2,3,4].map(k=>({n:'xxx'+k,l:'XXX'}));
   const M=mats.length,K=crits.length;
   if(!M)return '<div class="empty">Aucune donnée à afficher.</div>';
-  let h=`<div class="mx strat" style="grid-template-columns:30px 170px repeat(${M},minmax(0,1fr))">`;
+  let h=`<div class="mx strat" style="grid-template-columns:30px repeat(${M},minmax(0,1fr));grid-template-rows:repeat(${K},minmax(0,1fr)) auto">`;
   h+=`<div class="ytitle" style="grid-row:1/span ${K};grid-column:1"><span>+</span><b>Criticité</b><span>−</span></div>`;
   crits.slice().reverse().forEach((c,i)=>{
-    h+=`<div class="rh" style="grid-row:${i+1};grid-column:2">${K-i}. ${esc(c.l)}</div>`;
     mats.forEach((m,j)=>{
       const here=items.filter(x=>norm(x.mat)===m.n&&norm(x.crit)===c.n);
-      h+=`<div class="cell sc${i===0?' t0':''}${i===K-1?' ax':''}" style="grid-row:${i+1};grid-column:${j+3}">`+here.map(x=>{const s=CFG.tailles[x.size];
-        return `<button class="dot${cls(x)}" ${tipAttr(x)} style="background:${x.color};width:${s}px;height:${s}px" aria-label="${esc(x.name)}"></button>`}).join('')+`</div>`;
+      h+=`<div class="cell sc${i===0?' t0':''}${i===K-1?' ax':''}" style="grid-row:${i+1};grid-column:${j+2}">`+here.map(x=>
+        `<button class="dot${cls(x)}" ${tipAttr(x)} style="background:${x.color};--s:${CFG.tailles[x.size]}px" data-s="${CFG.tailles[x.size]}" aria-label="${esc(x.name)}"></button>`).join('')+`</div>`;
     });
   });
-  mats.forEach((m,j)=>h+=`<div class="hd" style="grid-row:${K+1};grid-column:${j+3}">${j+1}. ${esc(m.l)}</div>`);
-  h+=`<div class="xtitle" style="grid-row:${K+2};grid-column:3/span ${M}"><span>−</span><b>Maturité</b><span>+</span></div></div>`;
-  h+='<div class="legend-size"><span>Taille = coût :</span>'+CFG.couts.map((c,k)=>`<div><i style="width:${CFG.tailles[k]}px;height:${CFG.tailles[k]}px"></i>${esc(c)}</div>`).join('')+'</div>';
+  h+=`<div class="xtitle" style="grid-row:${K+1};grid-column:2/span ${M}"><span>−</span><b>Maturité</b><span>+</span></div></div>`;
+  h+='<div class="legend-size"><span>Taille = coût :</span>'+CFG.couts.map((c,k)=>`<div><i style="--s:${CFG.tailles[k]}px"></i>${esc(c)}</div>`).join('')+'</div>';
   return h;
 }
 
+/* Ajuste la taille des points pour que tout tienne sans défilement */
+function fit(){
+  const app=$('#app');
+  if(view==='simple'){
+    const mx=app.querySelector('.mx.simple');if(!mx)return;
+    let n=1;mx.querySelectorAll('.col').forEach(c=>n=Math.max(n,c.children.length));
+    const c0=mx.querySelector('.cell'),w=c0.clientWidth-28,h=c0.clientHeight-24,g=3;let s=22;
+    for(;s>5;s--)if(Math.floor((w+g)/(s+g))*Math.floor((h+g)/(s+g))>=n)break;
+    mx.style.setProperty('--ds',s+'px');
+  }else if(view==='strat'){
+    const cells=[...app.querySelectorAll('.sc')];if(!cells.length)return;
+    const w=cells[0].clientWidth-28,h=cells[0].clientHeight-24;let sum=1,dmax=1;
+    cells.forEach(c=>{let t=0;c.querySelectorAll('.dot').forEach(d=>{const v=+d.dataset.s;t+=(v+4)*(v+4);dmax=Math.max(dmax,v)});sum=Math.max(sum,t)});
+    app.style.setProperty('--f',Math.max(.15,Math.min(1,Math.sqrt(.45*w*h/sum),(Math.min(w,h)-8)/dmax)));
+  }
+}
+
 function render(){
+  $('#app').className=view==='matrice'?'':'fit';
   $('#app').innerHTML=view==='strat'?strat():matrix(view==='simple');
   $('#cnt').textContent=vis().length+' / '+ITEMS.length+' innovations';
-  requestAnimationFrame(drawLinks);
+  requestAnimationFrame(()=>{fit();drawLinks()});
 }
-$('#q').addEventListener('input',e=>{Q=nk(e.target.value);render()});
+$('#q').addEventListener('input',e=>{Q=tok(e.target.value);render()});
 document.querySelector('.tabs').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;view=b.dataset.v;
   document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));render();
@@ -293,7 +323,7 @@ document.addEventListener('mousemove',e=>{
   const t=e.target.closest('[data-id]');
   if(!t){tip.style.display='none';return}
   const i=byId(t.dataset.id);if(!i)return;
-  tip.innerHTML=`<b>${esc(i.name)}</b><small>${esc(i.dk)}${i.sd?' · '+esc(i.sd):''}</small>`+(view==='strat'?`<small>${esc(lab(i.cout))}</small>`:'');
+  tip.innerHTML=`<b>${esc(i.name)}</b><small>${esc(i.dk)}${i.sd?' · '+esc(i.sd):''}</small>`+(view==='strat'?`<small>Maturité : ${esc(lab(i.mat))||'—'}</small><small>Criticité : ${esc(lab(i.crit))||'—'}</small><small>${esc(lab(i.cout))}</small>`:'');
   tip.style.display='block';
   tip.style.left=Math.min(e.clientX+14,innerWidth-270)+'px';tip.style.top=(e.clientY+14)+'px';
 });
@@ -309,7 +339,7 @@ function open(i){
   const L=n=>FIELDS.find(f=>f.name===n).title;
   const row=(n,v)=>`<dt>${esc(L(n))}</dt><dd>${esc(Array.isArray(v)?v.join(', '):v)||'—'}</dd>`;
   $('#panel').innerHTML=`<div class="bar" style="background:${i.color}"></div><button class="x" aria-label="Fermer">×</button><div class="in"><h2>${esc(i.name)}</h2><dl>`+
-    row('direction',i.dir)+row('sousDirection',i.sd)+row('objectif',i.obj)+row('categorie',i.cat)+row('maturite',lab(i.mat))+row('criticite',lab(i.crit))+row('cout',lab(i.cout))+'</dl></div>';
+    row('direction',i.dir)+row('sousDirection',i.sd)+row('objectif',i.obj)+row('categorie',i.cat)+row('maturite',lab(i.mat))+row('criticite',lab(i.crit))+row('cout',lab(i.cout))+row('tags',i.tags)+'</dl></div>';
   $('#panel').classList.add('open');
   try{grist.setCursorPos({rowId:i.id})}catch(_){}
 }
@@ -327,7 +357,7 @@ grist.onRecords(rows=>{
   if(!mapped.length&&rows.length)return;
   const b=build(mapped);ITEMS=b.items;GROUPS=b.groups;
   renderFilters();render();
-});
+},{includeColumns:'normal'});
 </script>
 </body>
 </html>
