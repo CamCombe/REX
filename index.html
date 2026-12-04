@@ -1342,6 +1342,7 @@ function onPropulseBoolChange(el) {
 }
 
 function fillFiche(r) {
+  if (r.__id === lastFilledRow && (Object.keys(pending).length || savingCount > 0)) return;
   document.getElementById('emptyState').style.display = 'none';
   document.getElementById('fiche').style.display      = 'flex';
   applyBannerColor(r);
@@ -1421,6 +1422,7 @@ function fillFiche(r) {
   sta('f_propulseObservations', r.PropulseObservations);
 
   pending = {};
+  lastFilledRow = r.__id;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1610,161 +1612,85 @@ function extractChoicesFromRecords(widgetColName) {
 }
 
 async function confirmAdd(containerId, widgetColName, value, inp, drop) {
-let choicesWritable = true;   // passe à false si l'utilisateur ne peut pas modifier la structure
-let redNoticeShown = false;
-
+var pendingRow = null;      // fiche concernée par les modifications en attente
+var saveChain = Promise.resolve();
+var savingCount = 0;
+var lastFilledRow = null;
+var warnedChoices = {};
+ 
 async function confirmAdd(containerId, widgetColName, value, inp, drop) {
   value = String(value || '').trim();
   if (!value) return;
-
-async function confirmAdd(containerId, widgetColName, value, inp, drop) {
-  value = String(value || '').trim();
-  if (!value) return;
-
+ 
   const container = document.getElementById(containerId);
   const current = JSON.parse(container.dataset.selected || '[]');
-  if (current.includes(value)) {
-    inp.value = '';
-    drop.classList.remove('show');
-    return;
-  }
-
-  // Étape 1 : inscrire le nom dans la liste officielle (modification de structure)
+ 
+  inp.value = '';
+  drop.classList.remove('show');
+  if (current.includes(value)) return;
+ 
+  // 1) La fiche est mise à jour et enregistrée tout de suite : ce n'est plus bloqué par la liste officielle.
+  const next = [...current, value];
+  container.dataset.selected = JSON.stringify(next);
+  renderCLTags(containerId, next);
+  queueUpdate(widgetColName, encodeChoiceList(next));
+  await flush();
+ 
+  // 2) Ensuite seulement, on essaie d'inscrire le nom dans la liste officielle de la colonne.
+  registerChoice(widgetColName, value);
+}
+ 
+async function registerChoice(widgetColName, value) {
   try {
     const result = await addChoiceToColumn(widgetColName, value);
-    console.log('[REX] liste des choix :', result, '→', value);
+    if (result === 'added') toast('Nom ajouté à la liste officielle', 'ok');
   } catch (e) {
-    console.error('[REX] échec modification de la liste des choix :', e);
-    toast('Liste non modifiée : ' + (e && e.message ? e.message : e), 'err');
-    // on continue : le nom est quand même enregistré dans la fiche
+    console.warn('[REX] liste officielle non modifiée :', e);
+    const key = widgetColName + '|' + value;
+    if (warnedChoices[key]) return;
+    warnedChoices[key] = true;
+    toast("Nom enregistré dans la fiche, mais pas ajouté à la liste officielle (" +
+          (e && e.message ? e.message : 'droits insuffisants') +
+          "). Il s'affichera en rouge dans Grist tant qu'un propriétaire ne l'aura pas ajouté.", '');
   }
-
-  // Étape 2 : enregistrer le nom dans la fiche
-  const next = [...current, value];
-  container.dataset.selected = JSON.stringify(next);
-  renderCLTags(containerId, next);
-  inp.value = '';
-  drop.classList.remove('show');
-  queueUpdate(widgetColName, encodeChoiceList(next));
 }
-
-  if (!choicesWritable && !redNoticeShown &&
-      !extractChoicesFromRecords(widgetColName).includes(value)) {
-    redNoticeShown = true;
-    toast("Nom ajouté à la fiche. Dans Grist, il s'affichera en rouge tant qu'un propriétaire ne l'aura pas ajouté à la liste.", 'ok');
-  }
-
-  const next = [...current, value];
-  container.dataset.selected = JSON.stringify(next);
-  renderCLTags(containerId, next);
-  inp.value = '';
-  drop.classList.remove('show');
-  queueUpdate(widgetColName, encodeChoiceList(next));
-}
-
+ 
+/* Ajoute une valeur aux choix configurés de la colonne (modification de structure : droit requis). */
 async function addChoiceToColumn(widgetColName, value) {
   if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function' ||
       typeof grist.docApi.applyUserActions !== 'function') {
     throw new Error('API de modification des métadonnées Grist indisponible');
   }
-
+ 
   const tableName = await grist.selectedTable.getTableId();
   const [tables, columns] = await Promise.all([
     grist.docApi.fetchTable('_grist_Tables'),
     grist.docApi.fetchTable('_grist_Tables_column')
   ]);
-
+ 
   const tableIndex = tables.tableId.indexOf(tableName);
-  if (tableIndex < 0) throw new Error('Table Grist introuvable');
+  if (tableIndex < 0) throw new Error('table introuvable');
   const tableRef = tables.id[tableIndex];
-
-  const realColId = currentMaps?.[widgetColName] || widgetColName;
-  const colIndex = columns.parentId.findIndex((id, i) =>
-    id === tableRef && columns.colId[i] === realColId
-  );
-  if (colIndex < 0) throw new Error('Colonne Grist introuvable : ' + realColId);
-
+ 
+  const realColId = (currentMaps && currentMaps[widgetColName]) || widgetColName;
+  const colIndex = columns.parentId.findIndex((id, i) => id === tableRef && columns.colId[i] === realColId);
+  if (colIndex < 0) throw new Error('colonne introuvable : ' + realColId);
+ 
   let widgetOptions = {};
-  try { widgetOptions = JSON.parse(columns.widgetOptions[colIndex] || '{}'); }
-  catch (_) { widgetOptions = {}; }
-
+  try { widgetOptions = JSON.parse(columns.widgetOptions[colIndex] || '{}'); } catch (_) { widgetOptions = {}; }
+ 
   const choices = Array.isArray(widgetOptions.choices) ? [...widgetOptions.choices] : [];
-  if (choices.includes(value)) return 'exists';   // déjà dans la liste : aucune modification de structure
+  if (choices.includes(value)) return 'exists';          // déjà dans la liste : rien à modifier
+ 
   choices.push(value);
   widgetOptions.choices = choices;
-
+ 
   await grist.docApi.applyUserActions([[
-    'ModifyColumn',
-    tableName,
-    realColId,
-    { widgetOptions: JSON.stringify(widgetOptions) }
+    'ModifyColumn', tableName, realColId, { widgetOptions: JSON.stringify(widgetOptions) }
   ]]);
   return 'added';
 }
-
-  // Vérifie et, si nécessaire, ajoute la valeur aux choix autorisés de la colonne Grist.
-  // Cela corrige aussi les valeurs déjà présentes dans des cellules mais absentes des choix.
-  try {
-    await addChoiceToColumn(widgetColName, value);
-  } catch (e) {
-    console.error('Impossible de mettre à jour les choix de la colonne Grist', e);
-    toast("Impossible d'ajouter ce nom à la liste officielle. Vérifiez les droits du widget.", 'err');
-    return;
-  }
-
-  const next = [...current, value];
-  container.dataset.selected = JSON.stringify(next);
-  renderCLTags(containerId, next);
-  inp.value = '';
-  drop.classList.remove('show');
-  queueUpdate(widgetColName, encodeChoiceList(next));
-}
-
-/*
- * Ajoute une valeur aux choix configurés de la colonne ChoiceList dans Grist.
- * Les choix et paramètres déjà présents (dont les couleurs) sont conservés.
- */
-async function addChoiceToColumn(widgetColName, value) {
-  if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function' ||
-      typeof grist.docApi.applyUserActions !== 'function') {
-    throw new Error('API de modification des métadonnées Grist indisponible');
-  }
-
-  const tableName = await grist.selectedTable.getTableId();
-  const [tables, columns] = await Promise.all([
-    grist.docApi.fetchTable('_grist_Tables'),
-    grist.docApi.fetchTable('_grist_Tables_column')
-  ]);
-
-  const tableIndex = tables.tableId.indexOf(tableName);
-  if (tableIndex < 0) throw new Error('Table Grist introuvable');
-  const tableRef = tables.id[tableIndex];
-
-  const realColId = currentMaps?.[widgetColName] || widgetColName;
-  const colIndex = columns.parentId.findIndex((id, i) =>
-    id === tableRef && columns.colId[i] === realColId
-  );
-  if (colIndex < 0) throw new Error('Colonne Grist introuvable : ' + realColId);
-
-  let widgetOptions = {};
-  try {
-    widgetOptions = JSON.parse(columns.widgetOptions[colIndex] || '{}');
-  } catch (_) {
-    widgetOptions = {};
-  }
-
-  const choices = Array.isArray(widgetOptions.choices) ? [...widgetOptions.choices] : [];
-  if (!choices.includes(value)) choices.push(value);
-  widgetOptions.choices = choices;
-
-  await grist.docApi.applyUserActions([[
-    'ModifyColumn',
-    tableName,
-    realColId,
-    { widgetOptions: JSON.stringify(widgetOptions) }
-  ]]);
-}
-
+ 
 function removeCLItem(containerId, value) {
   const container = document.getElementById(containerId);
   const widgetCol = container.dataset.widgetCol;
@@ -1774,15 +1700,11 @@ function removeCLItem(containerId, value) {
   renderCLTags(containerId, next);
   queueUpdate(widgetCol, encodeChoiceList(next));
 }
-
-/* ═══════════════════════════════════════════════════════
-   MONTANTS
-═══════════════════════════════════════════════════════ */
+ 
+/* ═══ MONTANTS (inchangé) ═══ */
 function fmtNum(n) {
   if (n == null || isNaN(n)) return '';
-  return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
-    .format(n)
-    .replace(/\u202F/g, '\u00A0');
+  return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(n).replace(/\u202F/g, '\u00A0');
 }
 function parseNum(s) {
   if (!s && s !== 0) return null;
@@ -1792,44 +1714,59 @@ function parseNum(s) {
 function fmtMontant(el)   { const n = parseNum(el.value); el.value = n != null ? fmtNum(n) : ''; }
 function unfmtMontant(el) { const n = parseNum(el.value); el.value = n != null ? String(n) : ''; }
 function onMontant(el)    { queueUpdate(el.dataset.col, parseNum(el.value)); }
-
-/* ═══════════════════════════════════════════════════════
-   SAUVEGARDE
-═══════════════════════════════════════════════════════ */
+ 
+/* ═══ SAUVEGARDE ═══
+   Chaque lot de modifications retient sa fiche et ses valeurs : changer de fiche, ou recevoir
+   une mise à jour de Grist, ne peut plus les faire disparaître. */
 function onChange(el) { queueUpdate(el.dataset.col, el.value); }
-
+ 
 function queueUpdate(col, val) {
-  if (!col) return;
+  if (!col || currentRowId == null) return;
+ 
+  // Modifications en attente sur une autre fiche : on les enregistre d'abord.
+  if (pendingRow !== null && pendingRow !== currentRowId && Object.keys(pending).length) flush();
+ 
+  pendingRow = currentRowId;
   pending[col] = val;
   setSave('saving');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 850);
 }
-
-async function flush() {
-  if (!currentRowId || !Object.keys(pending).length || isSaving) return;
-  isSaving = true;
-  const data = { ...pending };
+ 
+function flush() {
+  clearTimeout(saveTimer);
+  if (pendingRow === null || !Object.keys(pending).length) return saveChain;
+ 
+  const rowId = pendingRow, data = pending;
   pending = {};
+  pendingRow = null;
+ 
+  savingCount++;
+  const run = () => writeRow(rowId, data);
+  saveChain = saveChain.then(run, run);
+  return saveChain;
+}
+ 
+async function writeRow(rowId, data) {
   const fields = {};
   for (const [k, v] of Object.entries(data)) {
-    const real = currentMaps?.[k];
-    if (real) fields[real] = v;
-    else      fields[k]    = v;
+    const real = currentMaps && currentMaps[k];
+    fields[real || k] = v;
   }
+ 
   try {
-    await grist.selectedTable.update({ id: currentRowId, fields });
+    await grist.selectedTable.update({ id: rowId, fields });
     setSave('saved');
     setTimeout(() => setSave('idle'), 2500);
-  } catch(e) {
-    console.error('Erreur sauvegarde', e);
+  } catch (e) {
+    console.error('[REX] erreur de sauvegarde', e);
     setSave('idle');
     toast('Erreur de sauvegarde : ' + (e && e.message ? e.message : e), 'err');
   } finally {
-    isSaving = false;
+    savingCount--;
   }
 }
-
+ 
 function setSave(state) {
   const el  = document.getElementById('saveInd');
   const lbl = document.getElementById('saveTxt');
@@ -1840,7 +1777,7 @@ function setSave(state) {
   el.setAttribute('aria-label', lbl.textContent);
   el.title = lbl.textContent;
 }
-
+  
 /* ═══════════════════════════════════════════════════════
    MENU D’EXPORT
 ═══════════════════════════════════════════════════════ */
