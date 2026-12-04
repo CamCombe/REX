@@ -1617,6 +1617,10 @@ async function confirmAdd(containerId, widgetColName, value, inp, drop) {
   value = String(value || '').trim();
   if (!value) return;
 
+async function confirmAdd(containerId, widgetColName, value, inp, drop) {
+  value = String(value || '').trim();
+  if (!value) return;
+
   const container = document.getElementById(containerId);
   const current = JSON.parse(container.dataset.selected || '[]');
   if (current.includes(value)) {
@@ -1625,16 +1629,24 @@ async function confirmAdd(containerId, widgetColName, value, inp, drop) {
     return;
   }
 
-  // Tente d'inscrire le nom dans la liste officielle de la colonne (modification de structure).
-  // Si l'utilisateur n'a pas ce droit, le nom est quand même enregistré dans la fiche.
-  if (choicesWritable) {
-    try {
-      await addChoiceToColumn(widgetColName, value);
-    } catch (e) {
-      console.warn('Liste des choix non modifiable avec ces droits :', e);
-      choicesWritable = false;
-    }
+  // Étape 1 : inscrire le nom dans la liste officielle (modification de structure)
+  try {
+    const result = await addChoiceToColumn(widgetColName, value);
+    console.log('[REX] liste des choix :', result, '→', value);
+  } catch (e) {
+    console.error('[REX] échec modification de la liste des choix :', e);
+    toast('Liste non modifiée : ' + (e && e.message ? e.message : e), 'err');
+    // on continue : le nom est quand même enregistré dans la fiche
   }
+
+  // Étape 2 : enregistrer le nom dans la fiche
+  const next = [...current, value];
+  container.dataset.selected = JSON.stringify(next);
+  renderCLTags(containerId, next);
+  inp.value = '';
+  drop.classList.remove('show');
+  queueUpdate(widgetColName, encodeChoiceList(next));
+}
 
   if (!choicesWritable && !redNoticeShown &&
       !extractChoicesFromRecords(widgetColName).includes(value)) {
@@ -1812,7 +1824,7 @@ async function flush() {
   } catch(e) {
     console.error('Erreur sauvegarde', e);
     setSave('idle');
-    toast('Erreur lors de la sauvegarde', 'err');
+    toast('Erreur de sauvegarde : ' + (e && e.message ? e.message : e), 'err');
   } finally {
     isSaving = false;
   }
