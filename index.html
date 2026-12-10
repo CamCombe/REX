@@ -673,9 +673,7 @@
           <div class="row row-2">
             <div class="field">
               <label class="field-label">Chef de file</label>
-              <div class="cl-wrap" id="cl_consortium" data-col="Chef"></div>
-              <select class="inp" id="f_chef" data-col="ChefDeFile" onchange="onChange(this)">
-</select>
+              <input class="inp" id="f_chef" type="text" data-col="ChefDeFile" oninput="onChange(this)"/>
             </div>
             <div class="field">
               <label class="field-label">Membres du consortium</label>
@@ -917,7 +915,7 @@ grist.ready({
     { name: 'Debut',            title: 'Date de début',                 type: 'DateTime',   optional: true  },
     { name: 'Horaires',         title: 'Horaires (affichage)',          type: 'Text',       optional: true  },
     { name: 'Tenue',            title: "Tenue de l'audition",           type: 'Bool',       optional: true  },
-    { name: 'ParticipantsSPIN', title: 'Participants SPIN',             type: 'RefList', optional: true  },
+    { name: 'ParticipantsSPIN', title: 'Participants SPIN',             type: 'ChoiceList', optional: true  },
     { name: 'ParticipationEtat',title: 'Participation État',            type: 'ChoiceList', optional: true  },
     { name: 'HorsSPIN',         title: 'Participants hors SPIN',        type: 'ChoiceList', optional: true  },
     { name: 'MontantProjet',    title: 'Montant total du projet (€)',   type: 'Numeric',    optional: true  },
