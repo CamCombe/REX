@@ -954,7 +954,7 @@ let contactsById = new Map();
 let contactsList = [];
 let contactsLoadPromise = null;
 
-async function ensureContactsLoaded() {
+async function ensureCONTACTSLoaded() {
   if (contactsLoadPromise) return contactsLoadPromise;
   contactsLoadPromise = (async () => {
     if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function') {
@@ -966,7 +966,7 @@ async function ensureContactsLoaded() {
       grist.docApi.fetchTable('_grist_Tables_column')
     ]);
 
-    const tableIndex = (tables.tableId || []).indexOf('Contacts');
+    const tableIndex = (tables.tableId || []).indexOf('CONTACTS');
     if (tableIndex < 0) throw new Error('Table Contacts introuvable');
 
     const tableRef = tables.id[tableIndex];
@@ -979,7 +979,7 @@ async function ensureContactsLoaded() {
     if (colIndex < 0) throw new Error('Colonne « Nom complet » introuvable dans Contacts');
 
     const nameColId = columns.colId[colIndex];
-    const contactRows = await grist.docApi.fetchTable('Contacts');
+    const contactRows = await grist.docApi.fetchTable('CONTACTS');
     const rowIds = contactRows.id || [];
     const names = contactRows[nameColId] || [];
 
