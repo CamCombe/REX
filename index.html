@@ -1661,8 +1661,8 @@ function loadRefs(force) {
         if (!nameCol || !target[nameCol]) continue;
 
         const rows = target.id
-          .map((id, j) => ({ id, name: String(target[nameCol][j] == null ? '' : target[nameCol][j]) }))
-          .filter(r => r.name);
+          .map((id, j) => ({ id, name: String(target[nameCol][j] == null ? '' : target[nameCol][j]).replace(/\s+/g, ' ').trim() }))
+          .filter(r => r.name && r.name !== '-' && r.name !== '—');
 
         next[widgetCol] = { kind: m[1], tableId: m[2], nameCol, rows, byId: new Map(rows.map(r => [r.id, r.name])) };
       }
