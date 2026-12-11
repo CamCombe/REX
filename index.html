@@ -950,11 +950,16 @@ const CONTACT_REF_COLUMNS = new Set([
   'ParticipationEtat',
   'HorsSPIN'
 ]);
+const ORGANISATION_REF_COLUMNS = new Set(['Consortium']);
+const REF_LIST_COLUMNS = new Set([...CONTACT_REF_COLUMNS, ...ORGANISATION_REF_COLUMNS]);
 let contactsById = new Map();
 let contactsList = [];
 let contactsLoadPromise = null;
+let organisationsById = new Map();
+let organisationsList = [];
+let organisationsLoadPromise = null;
 
-async function ensureCONTACTSLoaded() {
+async function ensureContactsLoaded() {
   if (contactsLoadPromise) return contactsLoadPromise;
   contactsLoadPromise = (async () => {
     if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function') {
@@ -967,7 +972,7 @@ async function ensureCONTACTSLoaded() {
     ]);
 
     const tableIndex = (tables.tableId || []).indexOf('CONTACTS');
-    if (tableIndex < 0) throw new Error('Table Contacts introuvable');
+    if (tableIndex < 0) throw new Error('Table CONTACTS introuvable');
 
     const tableRef = tables.id[tableIndex];
     const colIndex = (columns.parentId || []).findIndex((parentId, i) =>
@@ -1001,6 +1006,51 @@ async function ensureCONTACTSLoaded() {
     throw err;
   });
   return contactsLoadPromise;
+}
+
+async function ensureOrganisationsLoaded() {
+  if (organisationsLoadPromise) return organisationsLoadPromise;
+  organisationsLoadPromise = (async () => {
+    if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function') {
+      throw new Error('API Grist indisponible pour charger la table Organisations');
+    }
+    const [tables, columns] = await Promise.all([
+      grist.docApi.fetchTable('_grist_Tables'),
+      grist.docApi.fetchTable('_grist_Tables_column')
+    ]);
+    const tableIndex = (tables.tableId || []).indexOf('Organisations');
+    if (tableIndex < 0) throw new Error('Table Organisations introuvable');
+    const tableRef = tables.id[tableIndex];
+    const colIndex = (columns.parentId || []).findIndex((parentId, i) =>
+      parentId === tableRef &&
+      (columns.label?.[i] === "Nom de l'organisation" ||
+       columns.colId?.[i] === 'Nom_de_l_organisation' ||
+       columns.colId?.[i] === 'Nom_de_lorganisation' ||
+       columns.colId?.[i] === 'Nom_de_l_organisation_')
+    );
+    if (colIndex < 0) throw new Error("Colonne « Nom de l'organisation » introuvable dans Organisations");
+    const nameColId = columns.colId[colIndex];
+    const organisationRows = await grist.docApi.fetchTable('Organisations');
+    const rowIds = organisationRows.id || [];
+    const names = organisationRows[nameColId] || [];
+    organisationsById = new Map();
+    organisationsList = [];
+    rowIds.forEach((id, i) => {
+      const name = names[i] == null ? '' : String(names[i]).trim();
+      if (id != null && name) {
+        const numericId = Number(id);
+        organisationsById.set(numericId, name);
+        organisationsList.push({ id: numericId, name });
+      }
+    });
+    organisationsList.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  })().catch(err => {
+    organisationsLoadPromise = null;
+    console.error('[REX] chargement de Organisations impossible :', err);
+    toast('Impossible de charger les organisations : ' + (err.message || err), 'err');
+    throw err;
+  });
+  return organisationsLoadPromise;
 }
 
 function decodeRefList(val) {
@@ -1213,7 +1263,7 @@ grist.onRecords(function(records, mappings) {
 
   // Le tableau principal reste REX_Suivis de projets ; Contacts ne sert
   // qu'à traduire les identifiants des RefList en noms lisibles.
-  ensureContactsLoaded().then(() => {
+  Promise.all([ensureContactsLoaded(), ensureOrganisationsLoaded()]).then(() => {
     if (currentRowId !== null) {
       const rec = allRecords.find(r => r.__id === currentRowId);
       if (rec && isInSelectedScope(rec)) fillFiche(rec);
@@ -1334,7 +1384,7 @@ function buildPicker() {
       : '';
     return `
     <div class="picker-item ${r.__id === currentRowId ? 'active' : ''}"
-         data-id="${r.__id}" data-search="${esc(normalizeText([r.Projet, r.Operateur, r.ChefDeFile, decodeChoiceList(r.Consortium).join(" ")].join(" ")))}" onclick="selectRow(${r.__id})">
+         data-id="${r.__id}" data-search="${esc(normalizeText([r.Projet, r.Operateur, r.ChefDeFile, decodeRefList(r.Consortium).map(id => organisationsById.get(id) || '').join(" ")].join(" ")))}" onclick="selectRow(${r.__id})">
       <div class="picker-item-dot" style="background:${colors.color}"></div>
       <span class="picker-item-name">${esc(r.Projet)}</span>
       ${topic}
@@ -1582,7 +1632,7 @@ function buildCL(containerId, mappedRecord, widgetColName) {
 
   // Les participants sont stockés comme IDs de Contacts ; les autres listes
   // conservent leur traitement existant.
-  const selected = CONTACT_REF_COLUMNS.has(widgetColName)
+  const selected = REF_LIST_COLUMNS.has(widgetColName)
     ? decodeRefList(mappedRecord?.[widgetColName])
     : decodeChoiceList(mappedRecord?.[widgetColName]);
 
@@ -1635,6 +1685,7 @@ function renderCLTags(containerId, selected) {
   const container = document.getElementById(containerId);
   const widgetColName = container?.dataset.widgetCol;
   const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
+  const isOrganisationRef = ORGANISATION_REF_COLUMNS.has(widgetColName);
 
   tagsDiv.innerHTML = '';
   selected.forEach(val => {
@@ -1642,7 +1693,9 @@ function renderCLTags(containerId, selected) {
     tag.className = 'cl-tag';
     const label = isContactRef
       ? (contactsById.get(Number(val)) || ('Contact #' + val))
-      : String(val);
+      : isOrganisationRef
+        ? (organisationsById.get(Number(val)) || ('Organisation #' + val))
+        : String(val);
     tag.innerHTML = `${esc(label)}<span class="cl-tag-x">×</span>`;
     tag.querySelector('.cl-tag-x').onclick = () => removeCLItem(containerId, val);
     tagsDiv.appendChild(tag);
@@ -1654,13 +1707,15 @@ function refreshDrop(containerId, widgetColName, inp, drop) {
   const current = JSON.parse(container.dataset.selected || '[]');
   const q = inp.value.trim().toLowerCase();
   const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
+  const isOrganisationRef = ORGANISATION_REF_COLUMNS.has(widgetColName);
 
   drop.innerHTML = '';
 
-  if (isContactRef) {
-    // Pour les participants, les options proviennent de Contacts,
-    // mais les valeurs ajoutées sont les IDs des lignes de Contacts.
-    const options = contactsList.filter(c =>
+  if (isContactRef || isOrganisationRef) {
+    // Les options proviennent de la table référencée et les valeurs stockées
+    // sont les IDs de lignes Grist, jamais les libellés.
+    const sourceList = isContactRef ? contactsList : organisationsList;
+    const options = sourceList.filter(c =>
       !current.includes(c.id) && (!q || c.name.toLowerCase().includes(q))
     );
 
@@ -1733,16 +1788,18 @@ async function confirmAdd(containerId, widgetColName, value, inp, drop) {
   if (!container) return;
 
   const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
-  if (isContactRef) {
-    const contactId = Number(value);
-    if (!Number.isFinite(contactId) || !contactsById.has(contactId)) return;
+  const isOrganisationRef = ORGANISATION_REF_COLUMNS.has(widgetColName);
+  if (isContactRef || isOrganisationRef) {
+    const refId = Number(value);
+    const knownIds = isContactRef ? contactsById : organisationsById;
+    if (!Number.isFinite(refId) || !knownIds.has(refId)) return;
 
     const current = decodeRefList(JSON.parse(container.dataset.selected || '[]'));
     inp.value = '';
     drop.classList.remove('show');
-    if (current.includes(contactId)) return;
+    if (current.includes(refId)) return;
 
-    const next = [...current, contactId];
+    const next = [...current, refId];
     container.dataset.selected = JSON.stringify(next);
     renderCLTags(containerId, next);
     queueUpdate(widgetColName, encodeRefList(next));
@@ -1821,11 +1878,11 @@ function removeCLItem(containerId, value) {
   const container = document.getElementById(containerId);
   const widgetCol = container.dataset.widgetCol;
   const current = JSON.parse(container.dataset.selected || '[]');
-  const isContactRef = CONTACT_REF_COLUMNS.has(widgetCol);
-  const next = current.filter(v => isContactRef ? Number(v) !== Number(value) : v !== value);
+  const isRefList = REF_LIST_COLUMNS.has(widgetCol);
+  const next = current.filter(v => isRefList ? Number(v) !== Number(value) : v !== value);
   container.dataset.selected = JSON.stringify(next);
   renderCLTags(containerId, next);
-  queueUpdate(widgetCol, isContactRef ? encodeRefList(next) : encodeChoiceList(next));
+  queueUpdate(widgetCol, isRefList ? encodeRefList(next) : encodeChoiceList(next));
 }
 
 /* ═══ MONTANTS (inchangé) ═══ */
