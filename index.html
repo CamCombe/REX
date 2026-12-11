@@ -942,6 +942,76 @@ grist.ready({
    ÉTAT ET DÉMARCHES
 ═══════════════════════════════════════════════════════ */
 let allRecords   = [];
+
+// Les colonnes de participants sont des RefList vers la table Contacts.
+// Le widget continue de lire/écrire les lignes de REX_Suivis de projets.
+const CONTACT_REF_COLUMNS = new Set([
+  'ParticipantsSPIN',
+  'ParticipationEtat',
+  'HorsSPIN'
+]);
+let contactsById = new Map();
+let contactsList = [];
+let contactsLoadPromise = null;
+
+async function ensureContactsLoaded() {
+  if (contactsLoadPromise) return contactsLoadPromise;
+  contactsLoadPromise = (async () => {
+    if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function') {
+      throw new Error('API Grist indisponible pour charger la table Contacts');
+    }
+
+    const [tables, columns] = await Promise.all([
+      grist.docApi.fetchTable('_grist_Tables'),
+      grist.docApi.fetchTable('_grist_Tables_column')
+    ]);
+
+    const tableIndex = (tables.tableId || []).indexOf('Contacts');
+    if (tableIndex < 0) throw new Error('Table Contacts introuvable');
+
+    const tableRef = tables.id[tableIndex];
+    const colIndex = (columns.parentId || []).findIndex((parentId, i) =>
+      parentId === tableRef &&
+      (columns.label?.[i] === 'Nom complet' ||
+       columns.colId?.[i] === 'Nom_complet' ||
+       columns.colId?.[i] === 'Nom complet')
+    );
+    if (colIndex < 0) throw new Error('Colonne « Nom complet » introuvable dans Contacts');
+
+    const nameColId = columns.colId[colIndex];
+    const contactRows = await grist.docApi.fetchTable('Contacts');
+    const rowIds = contactRows.id || [];
+    const names = contactRows[nameColId] || [];
+
+    contactsById = new Map();
+    contactsList = [];
+    rowIds.forEach((id, i) => {
+      const name = names[i] == null ? '' : String(names[i]).trim();
+      if (id != null && name) {
+        const numericId = Number(id);
+        contactsById.set(numericId, name);
+        contactsList.push({ id: numericId, name });
+      }
+    });
+    contactsList.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  })().catch(err => {
+    contactsLoadPromise = null; // autorise une nouvelle tentative après une erreur
+    console.error('[REX] chargement de Contacts impossible :', err);
+    toast('Impossible de charger les contacts : ' + (err.message || err), 'err');
+    throw err;
+  });
+  return contactsLoadPromise;
+}
+
+function decodeRefList(val) {
+  if (!Array.isArray(val)) return [];
+  const values = val[0] === 'L' ? val.slice(1) : val;
+  return values.map(Number).filter(Number.isFinite);
+}
+
+function encodeRefList(ids) {
+  return ['L', ...ids.map(Number)];
+}
 let showAllDashboardProjects = false;
 const ROW_STORAGE_KEY = 'rex-last-row-v1:' + (location.pathname || 'default');
 function loadRow() { try { const n = Number(localStorage.getItem(ROW_STORAGE_KEY)); return Number.isFinite(n) && n > 0 ? n : null; } catch (e) { return null; } }
@@ -1140,6 +1210,15 @@ grist.onRecords(function(records, mappings) {
     }
   }
   renderDashboard();
+
+  // Le tableau principal reste REX_Suivis de projets ; Contacts ne sert
+  // qu'à traduire les identifiants des RefList en noms lisibles.
+  ensureContactsLoaded().then(() => {
+    if (currentRowId !== null) {
+      const rec = allRecords.find(r => r.__id === currentRowId);
+      if (rec && isInSelectedScope(rec)) fillFiche(rec);
+    }
+  }).catch(() => {});
   if (currentPage === 'fiche' && currentRowId === null) currentPage = 'dashboard';
   updatePageVisibility();
 });
@@ -1501,8 +1580,11 @@ function buildCL(containerId, mappedRecord, widgetColName) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  // mapColumnNames() fournit déjà les valeurs sous les noms de colonnes du widget.
-  const selected = decodeChoiceList(mappedRecord?.[widgetColName]);
+  // Les participants sont stockés comme IDs de Contacts ; les autres listes
+  // conservent leur traitement existant.
+  const selected = CONTACT_REF_COLUMNS.has(widgetColName)
+    ? decodeRefList(mappedRecord?.[widgetColName])
+    : decodeChoiceList(mappedRecord?.[widgetColName]);
 
   container.innerHTML = '';
   container.dataset.widgetCol = widgetColName;
@@ -1550,11 +1632,18 @@ function buildCL(containerId, mappedRecord, widgetColName) {
 function renderCLTags(containerId, selected) {
   const tagsDiv = document.getElementById(containerId + '_tags');
   if (!tagsDiv) return;
+  const container = document.getElementById(containerId);
+  const widgetColName = container?.dataset.widgetCol;
+  const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
+
   tagsDiv.innerHTML = '';
   selected.forEach(val => {
     const tag = document.createElement('span');
     tag.className = 'cl-tag';
-    tag.innerHTML = `${esc(val)}<span class="cl-tag-x">×</span>`;
+    const label = isContactRef
+      ? (contactsById.get(Number(val)) || ('Contact #' + val))
+      : String(val);
+    tag.innerHTML = `${esc(label)}<span class="cl-tag-x">×</span>`;
     tag.querySelector('.cl-tag-x').onclick = () => removeCLItem(containerId, val);
     tagsDiv.appendChild(tag);
   });
@@ -1562,39 +1651,62 @@ function renderCLTags(containerId, selected) {
 
 function refreshDrop(containerId, widgetColName, inp, drop) {
   const container = document.getElementById(containerId);
-  const current   = JSON.parse(container.dataset.selected || '[]');
-  const q         = inp.value.trim().toLowerCase();
-  const existing  = extractChoicesFromRecords(widgetColName);
-  let   options   = existing.filter(v => !current.includes(v));
-  if (q) options  = options.filter(v => v.toLowerCase().includes(q));
+  const current = JSON.parse(container.dataset.selected || '[]');
+  const q = inp.value.trim().toLowerCase();
+  const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
 
   drop.innerHTML = '';
 
-  // Option "Ajouter X" si valeur inconnue
-  if (q && !existing.some(v => v.toLowerCase() === q)) {
-    const item = document.createElement('div');
-    item.className = 'cl-opt';
-    item.innerHTML = `<svg class="cl-opt-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-      <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-    </svg>Ajouter « ${esc(inp.value.trim())} »`;
-    item.style.fontStyle = 'italic';
-    item.onclick = () => confirmAdd(containerId, widgetColName, inp.value.trim(), inp, drop);
-    drop.appendChild(item);
+  if (isContactRef) {
+    // Pour les participants, les options proviennent de Contacts,
+    // mais les valeurs ajoutées sont les IDs des lignes de Contacts.
+    const options = contactsList.filter(c =>
+      !current.includes(c.id) && (!q || c.name.toLowerCase().includes(q))
+    );
+
+    options.forEach(contact => {
+      const item = document.createElement('div');
+      item.className = 'cl-opt';
+      item.textContent = contact.name;
+      item.onclick = () => confirmAdd(containerId, widgetColName, contact.id, inp, drop);
+      drop.appendChild(item);
+    });
+
+    if (drop.children.length === 0) {
+      drop.innerHTML = '<div class="cl-empty">' +
+        (q ? 'Aucun contact correspondant' : 'Aucun autre contact disponible') +
+        '</div>';
+    }
+  } else {
+    const existing = extractChoicesFromRecords(widgetColName);
+    let options = existing.filter(v => !current.includes(v));
+    if (q) options = options.filter(v => v.toLowerCase().includes(q));
+
+    // Option « Ajouter X » conservée pour les listes non liées à Contacts.
+    if (q && !existing.some(v => v.toLowerCase() === q)) {
+      const item = document.createElement('div');
+      item.className = 'cl-opt';
+      item.innerHTML = `<svg class="cl-opt-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>Ajouter « ${esc(inp.value.trim())} »`;
+      item.style.fontStyle = 'italic';
+      item.onclick = () => confirmAdd(containerId, widgetColName, inp.value.trim(), inp, drop);
+      drop.appendChild(item);
+    }
+
+    options.forEach(v => {
+      const item = document.createElement('div');
+      item.className = 'cl-opt';
+      item.textContent = v;
+      item.onclick = () => confirmAdd(containerId, widgetColName, v, inp, drop);
+      drop.appendChild(item);
+    });
+
+    if (drop.children.length === 0) {
+      drop.innerHTML = '<div class="cl-empty">Tapez pour ajouter un élément</div>';
+    }
   }
 
-  options.forEach(v => {
-    const item = document.createElement('div');
-    item.className = 'cl-opt';
-    item.textContent = v;
-    item.onclick = () => confirmAdd(containerId, widgetColName, v, inp, drop);
-    drop.appendChild(item);
-  });
-
-  if (drop.children.length === 0) {
-    drop.innerHTML = '<div class="cl-empty">Tapez pour ajouter un élément</div>';
-  }
-
-  // Ouvre la liste vers le haut si l'espace disponible sous le champ est insuffisant.
   drop.classList.add('show');
   const rect = inp.getBoundingClientRect();
   const spaceBelow = window.innerHeight - rect.bottom;
@@ -1617,24 +1729,40 @@ var lastFilledRow = null;
 var warnedChoices = {};
 
 async function confirmAdd(containerId, widgetColName, value, inp, drop) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
+  if (isContactRef) {
+    const contactId = Number(value);
+    if (!Number.isFinite(contactId) || !contactsById.has(contactId)) return;
+
+    const current = decodeRefList(JSON.parse(container.dataset.selected || '[]'));
+    inp.value = '';
+    drop.classList.remove('show');
+    if (current.includes(contactId)) return;
+
+    const next = [...current, contactId];
+    container.dataset.selected = JSON.stringify(next);
+    renderCLTags(containerId, next);
+    queueUpdate(widgetColName, encodeRefList(next));
+    await flush();
+    return;
+  }
+
   value = String(value || '').trim();
   if (!value) return;
-
-  const container = document.getElementById(containerId);
   const current = JSON.parse(container.dataset.selected || '[]');
 
   inp.value = '';
   drop.classList.remove('show');
   if (current.includes(value)) return;
 
-  // 1) La fiche est mise à jour et enregistrée tout de suite : ce n'est plus bloqué par la liste officielle.
   const next = [...current, value];
   container.dataset.selected = JSON.stringify(next);
   renderCLTags(containerId, next);
   queueUpdate(widgetColName, encodeChoiceList(next));
   await flush();
-
-  // 2) Ensuite seulement, on essaie d'inscrire le nom dans la liste officielle de la colonne.
   registerChoice(widgetColName, value);
 }
 
@@ -1692,11 +1820,12 @@ async function addChoiceToColumn(widgetColName, value) {
 function removeCLItem(containerId, value) {
   const container = document.getElementById(containerId);
   const widgetCol = container.dataset.widgetCol;
-  const current   = JSON.parse(container.dataset.selected || '[]');
-  const next      = current.filter(v => v !== value);
+  const current = JSON.parse(container.dataset.selected || '[]');
+  const isContactRef = CONTACT_REF_COLUMNS.has(widgetCol);
+  const next = current.filter(v => isContactRef ? Number(v) !== Number(value) : v !== value);
   container.dataset.selected = JSON.stringify(next);
   renderCLTags(containerId, next);
-  queueUpdate(widgetCol, encodeChoiceList(next));
+  queueUpdate(widgetCol, isContactRef ? encodeRefList(next) : encodeChoiceList(next));
 }
 
 /* ═══ MONTANTS (inchangé) ═══ */
