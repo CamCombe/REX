@@ -1191,7 +1191,7 @@ grist.onRecords(function(records, mappings) {
   updatePageVisibility();
 
   // Libellés des références (chef de file, consortium) : lus dans la table liée.
-  loadRefs(false).then(() => { buildPicker(); refreshRefChips(); });
+  loadRefs(false).then(loadRawRefs).then(() => { buildPicker(); refreshRefChips(); });
 
   // Curseur reçu avant les données : on le traite maintenant.
   if (deferredCursor != null) {
@@ -1340,7 +1340,7 @@ function buildPicker() {
       : '';
     return `
     <div class="picker-item ${r.__id === currentRowId ? 'active' : ''}"
-         data-id="${r.__id}" data-search="${esc(normalizeText([r.Projet, r.Operateur, refText('ChefDeFile', r.ChefDeFile), refText('Consortium', r.Consortium)].join(" ")))}" onclick="selectRow(${r.__id})">
+         data-id="${r.__id}" data-search="${esc(normalizeText([r.Projet, r.Operateur, refText('ChefDeFile', r.ChefDeFile, r), refText('Consortium', r.Consortium, r)].join(" ")))}" onclick="selectRow(${r.__id})">
       <div class="picker-item-dot" style="background:${colors.color}"></div>
       <span class="picker-item-name">${esc(r.Projet)}</span>
       ${topic}
@@ -1635,8 +1635,59 @@ function refName(widgetCol, id) {
   return d && d.byId.has(id) ? d.byId.get(id) : null;
 }
 
-function refText(widgetCol, val) {
-  return refIds(val).map(id => refName(widgetCol, id) || ('#' + id)).join(', ');
+/* Grist peut fournir une colonne Référence au widget sous forme de LIBELLÉS (texte) et non d'identifiants.
+   Les identifiants réels sont donc relus dans la table elle-même (refRaw) ; à défaut, on retrouve
+   l'identifiant à partir du libellé. */
+var refRaw = {};   // colonne du widget → Map(ligne → [identifiants])
+
+function namesToIds(widgetCol, val) {
+  if (val == null || val === '' || val === 0) return [];
+  const items = Array.isArray(val) ? (val[0] === 'L' ? val.slice(1) : val) : [val];
+  const d = refData[widgetCol];
+  const out = [];
+  items.forEach(it => {
+    if (typeof it === 'number') { out.push(it); return; }
+    if (typeof it === 'string' && d) {
+      const hit = d.rows.find(r => r.name === it);
+      if (hit) out.push(hit.id);
+    }
+  });
+  return out;
+}
+
+function refIdsAny(widgetCol, rec, val) {
+  const raw = refRaw[widgetCol];
+  if (rec && rec.__id != null && raw && raw.has(rec.__id)) return raw.get(rec.__id);
+  const direct = refIds(val);
+  return direct.length ? direct : namesToIds(widgetCol, val);
+}
+
+function refText(widgetCol, val, rec) {
+  const ids = refIdsAny(widgetCol, rec, val);
+  if (ids.length) return ids.map(id => refName(widgetCol, id) || ('#' + id)).join(', ');
+  // Libellés fournis tels quels par Grist et non reconnus : on les affiche quand même
+  if (Array.isArray(val)) return val.filter(x => typeof x === 'string' && x !== 'L').join(', ');
+  return typeof val === 'string' ? val : '';
+}
+
+/* Relit les identifiants réels des colonnes Référence dans la table des projets. */
+async function loadRawRefs() {
+  try {
+    const tableName = await grist.selectedTable.getTableId();
+    const t = await grist.docApi.fetchTable(tableName);
+    const next = {};
+    REF_COLUMNS.forEach(widgetCol => {
+      const realId = (currentMaps && currentMaps[widgetCol]) || widgetCol;
+      const col = t[realId];
+      if (!col) return;
+      const m = new Map();
+      t.id.forEach((id, i) => m.set(id, refIds(col[i])));
+      next[widgetCol] = m;
+    });
+    refRaw = next;
+  } catch (e) {
+    console.warn('[REX] identifiants des références illisibles :', e);
+  }
 }
 
 function orgLink(id) {
@@ -1651,7 +1702,7 @@ function buildRef(containerId, record, widgetCol) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  const selected = refIds(record ? record[widgetCol] : null);
+  const selected = refIdsAny(widgetCol, record, record ? record[widgetCol] : null);
 
   container.innerHTML = '';
   container.dataset.widgetCol = widgetCol;
@@ -2284,8 +2335,8 @@ function exportDocx() {
 <p class="meta">${t(r.DemarcheEvaluation || 'Démarche non renseignée')} · ${t(r.Operateur)} · ${fmtDate(r.Debut)} · ${t(r.Horaires)} · ${r.Tenue ? '✓ Audition tenue' : '✗ Audition non tenue'}</p>
 <hr style="border:none;border-top:1.5pt solid #1b3f6b;margin-bottom:14pt;"/>
 <h2>Informations générales</h2>
-<p class="lbl">Chef de file</p><p class="val">${esc(refText('ChefDeFile', r.ChefDeFile) || '—')}</p>
-<p class="lbl">Membres du consortium</p><p class="val">${esc(refText('Consortium', r.Consortium) || '—')}</p>
+<p class="lbl">Chef de file</p><p class="val">${esc(refText('ChefDeFile', r.ChefDeFile, r) || '—')}</p>
+<p class="lbl">Membres du consortium</p><p class="val">${esc(refText('Consortium', r.Consortium, r) || '—')}</p>
 <h2>Participants</h2>
 <div class="g2">
   <div class="c">
