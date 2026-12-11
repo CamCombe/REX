@@ -396,6 +396,30 @@
     .propulse-status:focus { border-color:#8b6bc0; box-shadow:0 0 0 3px rgba(112,81,163,.1); }
     .propulse-status-legend { font-size:11px; color:var(--text-muted); }
 
+    /* LIEN DE PARTAGE */
+    .banner-actions { display: flex; justify-content: flex-end; gap: 6px; position: relative; }
+    .share-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; background: rgba(255,255,255,.14);
+      border: 1px solid rgba(255,255,255,.22); border-radius: var(--r-sm);
+      color: white; cursor: pointer; padding: 0; transition: background var(--ease);
+    }
+    .share-btn:hover { background: rgba(255,255,255,.26); }
+    .share-btn svg { width: 14px; height: 14px; }
+    .link-pop {
+      display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+      width: min(360px, 80vw); padding: 10px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-lg);
+    }
+    .link-pop.show { display: block; }
+    .link-pop label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 5px; }
+    .link-pop input { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px; border: 1.5px solid var(--border); border-radius: var(--r-sm); }
+
+    /* BULLES RÉFÉRENCES (chef de file, consortium) */
+    .cl-tag a.ref-link { color: inherit; text-decoration: none; }
+    .cl-tag a.ref-link:hover { text-decoration: underline; }
+    .cl-tag.missing { background: #fdf0ef; border-color: rgba(184,48,48,.25); color: #b83030; }
+
     /* TOAST */
     .toast {
       position: fixed; bottom: 16px; right: 16px;
@@ -627,6 +651,19 @@
             <div class="banner-last-update" id="bLastUpdate" style="display:none;"></div>
           </div>
           <div class="banner-right">
+            <div class="banner-actions no-print">
+              <button class="share-btn" id="shareBtn" type="button" onclick="copyFicheLink()"
+                      title="Copier le lien vers cette fiche" aria-label="Copier le lien vers cette fiche">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/>
+                  <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/>
+                </svg>
+              </button>
+              <div class="link-pop" id="linkPop">
+                <label for="linkPopInput">Copiez ce lien (Ctrl+C) :</label>
+                <input id="linkPopInput" type="text" readonly onfocus="this.select()"/>
+              </div>
+            </div>
             <span class="banner-op-hint">Opérateur</span>
             <span class="banner-op-pill" id="bOp">—</span>
           </div>
@@ -673,7 +710,7 @@
           <div class="row row-2">
             <div class="field">
               <label class="field-label">Chef de file</label>
-              <input class="inp" id="f_chef" type="text" data-col="ChefDeFile" oninput="onChange(this)"/>
+              <div class="cl-wrap" id="cl_chef" data-col="ChefDeFile"></div>
             </div>
             <div class="field">
               <label class="field-label">Membres du consortium</label>
@@ -915,9 +952,9 @@ grist.ready({
     { name: 'Debut',            title: 'Date de début',                 type: 'DateTime',   optional: true  },
     { name: 'Horaires',         title: 'Horaires (affichage)',          type: 'Text',       optional: true  },
     { name: 'Tenue',            title: "Tenue de l'audition",           type: 'Bool',       optional: true  },
-    { name: 'ParticipantsSPIN', title: 'Participants SPIN',             type: 'RefList', optional: true  },
-    { name: 'ParticipationEtat',title: 'Participation État',            type: 'RefList', optional: true  },
-    { name: 'HorsSPIN',         title: 'Participants hors SPIN',        type: 'RefList', optional: true  },
+    { name: 'ParticipantsSPIN', title: 'Participants SPIN',             type: 'ChoiceList', optional: true  },
+    { name: 'ParticipationEtat',title: 'Participation État',            type: 'ChoiceList', optional: true  },
+    { name: 'HorsSPIN',         title: 'Participants hors SPIN',        type: 'ChoiceList', optional: true  },
     { name: 'MontantProjet',    title: 'Montant total du projet (€)',   type: 'Numeric',    optional: true  },
     { name: 'MontantAide',      title: "Montant total d'aide (€)",      type: 'Numeric',    optional: true  },
     { name: 'Subventions',      title: 'Subventions (€)',               type: 'Numeric',    optional: true  },
@@ -939,129 +976,19 @@ grist.ready({
 });
 
 /* ═══════════════════════════════════════════════════════
+   LIENS
+   Modèles d'adresse : {id} est remplacé par le numéro de ligne.
+═══════════════════════════════════════════════════════ */
+// Lien vers une fiche projet (page « Fiche projet » de Grist : page, section et colonne propres à votre document).
+const FICHE_LINK_TEMPLATE = 'https://grist.numerique.gouv.fr/o/spin1/8HxoD7tQDgWb/Radar-Innovation-Transports/p/17#a1.s54.r{id}.c8';
+// Lien vers une fiche organisation. À renseigner avec le lien d'ancrage d'une ligne de la page Organisations,
+// en remplaçant le numéro de ligne par {id}. Vide : les bulles ne sont pas cliquables.
+const ORG_LINK_TEMPLATE = 'https://grist.numerique.gouv.fr/o/spin1/8HxoD7tQDgWb/Radar-Innovation-Transports/p/11#a1.s38.r{id}.c70';
+
+/* ═══════════════════════════════════════════════════════
    ÉTAT ET DÉMARCHES
 ═══════════════════════════════════════════════════════ */
 let allRecords   = [];
-
-// Les colonnes de participants sont des RefList vers la table Contacts.
-// Le widget continue de lire/écrire les lignes de REX_Suivis de projets.
-const CONTACT_REF_COLUMNS = new Set([
-  'ParticipantsSPIN',
-  'ParticipationEtat',
-  'HorsSPIN'
-]);
-const ORGANISATION_REF_COLUMNS = new Set(['Consortium']);
-const REF_LIST_COLUMNS = new Set([...CONTACT_REF_COLUMNS, ...ORGANISATION_REF_COLUMNS]);
-let contactsById = new Map();
-let contactsList = [];
-let contactsLoadPromise = null;
-let organisationsById = new Map();
-let organisationsList = [];
-let organisationsLoadPromise = null;
-
-async function ensureContactsLoaded() {
-  if (contactsLoadPromise) return contactsLoadPromise;
-  contactsLoadPromise = (async () => {
-    if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function') {
-      throw new Error('API Grist indisponible pour charger la table Contacts');
-    }
-
-    const [tables, columns] = await Promise.all([
-      grist.docApi.fetchTable('_grist_Tables'),
-      grist.docApi.fetchTable('_grist_Tables_column')
-    ]);
-
-    const tableIndex = (tables.tableId || []).indexOf('CONTACTS');
-    if (tableIndex < 0) throw new Error('Table CONTACTS introuvable');
-
-    const tableRef = tables.id[tableIndex];
-    const colIndex = (columns.parentId || []).findIndex((parentId, i) =>
-      parentId === tableRef &&
-      (columns.label?.[i] === 'Nom complet' ||
-       columns.colId?.[i] === 'Nom_complet' ||
-       columns.colId?.[i] === 'Nom complet')
-    );
-    if (colIndex < 0) throw new Error('Colonne « Nom complet » introuvable dans Contacts');
-
-    const nameColId = columns.colId[colIndex];
-    const contactRows = await grist.docApi.fetchTable('CONTACTS');
-    const rowIds = contactRows.id || [];
-    const names = contactRows[nameColId] || [];
-
-    contactsById = new Map();
-    contactsList = [];
-    rowIds.forEach((id, i) => {
-      const name = names[i] == null ? '' : String(names[i]).trim();
-      if (id != null && name) {
-        const numericId = Number(id);
-        contactsById.set(numericId, name);
-        contactsList.push({ id: numericId, name });
-      }
-    });
-    contactsList.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  })().catch(err => {
-    contactsLoadPromise = null; // autorise une nouvelle tentative après une erreur
-    console.error('[REX] chargement de Contacts impossible :', err);
-    toast('Impossible de charger les contacts : ' + (err.message || err), 'err');
-    throw err;
-  });
-  return contactsLoadPromise;
-}
-
-async function ensureOrganisationsLoaded() {
-  if (organisationsLoadPromise) return organisationsLoadPromise;
-  organisationsLoadPromise = (async () => {
-    if (!grist.docApi || typeof grist.docApi.fetchTable !== 'function') {
-      throw new Error('API Grist indisponible pour charger la table Organisations');
-    }
-    const [tables, columns] = await Promise.all([
-      grist.docApi.fetchTable('_grist_Tables'),
-      grist.docApi.fetchTable('_grist_Tables_column')
-    ]);
-    const tableIndex = (tables.tableId || []).indexOf('ORGANISATIONS');
-    if (tableIndex < 0) throw new Error('Table ORGANISATIONS introuvable');
-    const tableRef = tables.id[tableIndex];
-    const colIndex = (columns.parentId || []).findIndex((parentId, i) =>
-      parentId === tableRef &&
-      (columns.label?.[i] === "Nom de l'organisation" ||
-       columns.colId?.[i] === 'Nom_de_l_organisation' ||
-       columns.colId?.[i] === 'Nom_de_lorganisation' ||
-       columns.colId?.[i] === 'Nom_de_l_organisation_')
-    );
-    if (colIndex < 0) throw new Error("Colonne « Nom de l'organisation » introuvable dans ORGANISATIONS");
-    const nameColId = columns.colId[colIndex];
-    const organisationRows = await grist.docApi.fetchTable('ORGANISATIONS');
-    const rowIds = organisationRows.id || [];
-    const names = organisationRows[nameColId] || [];
-    organisationsById = new Map();
-    organisationsList = [];
-    rowIds.forEach((id, i) => {
-      const name = names[i] == null ? '' : String(names[i]).trim();
-      if (id != null && name) {
-        const numericId = Number(id);
-        organisationsById.set(numericId, name);
-        organisationsList.push({ id: numericId, name });
-      }
-    });
-    organisationsList.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  })().catch(err => {
-    organisationsLoadPromise = null;
-    console.error('[REX] chargement de Organisations impossible :', err);
-    toast('Impossible de charger les organisations : ' + (err.message || err), 'err');
-    throw err;
-  });
-  return organisationsLoadPromise;
-}
-
-function decodeRefList(val) {
-  if (!Array.isArray(val)) return [];
-  const values = val[0] === 'L' ? val.slice(1) : val;
-  return values.map(Number).filter(Number.isFinite);
-}
-
-function encodeRefList(ids) {
-  return ['L', ...ids.map(Number)];
-}
 let showAllDashboardProjects = false;
 const ROW_STORAGE_KEY = 'rex-last-row-v1:' + (location.pathname || 'default');
 function loadRow() { try { const n = Number(localStorage.getItem(ROW_STORAGE_KEY)); return Number.isFinite(n) && n > 0 ? n : null; } catch (e) { return null; } }
@@ -1260,38 +1187,67 @@ grist.onRecords(function(records, mappings) {
     }
   }
   renderDashboard();
-
-  // Le tableau principal reste REX_Suivis de projets ; Contacts ne sert
-  // qu'à traduire les identifiants des RefList en noms lisibles.
-  Promise.all([ensureContactsLoaded(), ensureOrganisationsLoaded()]).then(() => {
-    if (currentRowId !== null) {
-      const rec = allRecords.find(r => r.__id === currentRowId);
-      if (rec && isInSelectedScope(rec)) fillFiche(rec);
-    }
-  }).catch(() => {});
   if (currentPage === 'fiche' && currentRowId === null) currentPage = 'dashboard';
   updatePageVisibility();
+
+  // Libellés des références (chef de file, consortium) : lus dans la table liée.
+  loadRefs(false).then(() => { buildPicker(); refreshRefChips(); });
+
+  // Curseur reçu avant les données : on le traite maintenant.
+  if (deferredCursor != null) {
+    const id = deferredCursor;
+    deferredCursor = null;
+    applyCursorRow(id);
+  }
 });
 
-grist.onRecord(function(record, mappings) {
-  if (!record) return;
-  currentMaps  = mappings;
-  const mapped = grist.mapColumnNames(record, mappings);
-  if (!mapped) return;
-  mapped.__id  = record.id;
-  mapped.__raw = record;
-  if (!isInSelectedScope(mapped)) {
+/* Curseur de Grist : un lien d'ancrage vers une ligne le déplace, la fiche s'ouvre alors. */
+var firstCursorSeen = false;
+var deferredCursor = null;
+
+function applyCursorRow(id) {
+  const rec = allRecords.find(r => r.__id === id);
+  if (!rec) return;
+
+  const isFirst = !firstCursorSeen;
+  firstCursorSeen = true;
+
+  // Au chargement, Grist place le curseur sur la première ligne : ce n'est pas un lien.
+  const firstId = allRecords.length ? allRecords[0].__id : null;
+  const isLink = isFirst ? (id !== currentRowId && id !== firstId) : (id !== currentRowId);
+
+  if (isLink) {
+    if (!isInSelectedScope(rec)) {              // la fiche appartient à une autre démarche : on la sélectionne
+      selectedScope = getDemarcheKey(rec);
+      try { localStorage.setItem(SCOPE_STORAGE_KEY, selectedScope); } catch (e) {}
+      updateScopeMenu();
+      buildPicker();
+    }
+    showFiche(id);
+    return;
+  }
+
+  if (!isInSelectedScope(rec)) {
     currentRowId = null;
     storeRow(null);
     clearFiche();
     return;
   }
-  currentRowId = record.id;
-  storeRow(record.id);
-  highlightPicker(record.id);
-  if (currentPage === 'fiche') fillFiche(mapped);
+
+  currentRowId = id;
+  storeRow(id);
+  highlightPicker(id);
+  if (currentPage === 'fiche') fillFiche(rec);
   renderDashboard();
   updatePageVisibility();
+}
+
+grist.onRecord(function(record, mappings) {
+  if (!record) return;
+  currentMaps = mappings;
+
+  if (!allRecords.length) { deferredCursor = record.id; return; }   // données pas encore reçues
+  applyCursorRow(record.id);
 });
 
 /* ═══════════════════════════════════════════════════════
@@ -1384,7 +1340,7 @@ function buildPicker() {
       : '';
     return `
     <div class="picker-item ${r.__id === currentRowId ? 'active' : ''}"
-         data-id="${r.__id}" data-search="${esc(normalizeText([r.Projet, r.Operateur, r.ChefDeFile, decodeRefList(r.Consortium).map(id => organisationsById.get(id) || '').join(" ")].join(" ")))}" onclick="selectRow(${r.__id})">
+         data-id="${r.__id}" data-search="${esc(normalizeText([r.Projet, r.Operateur, refText('ChefDeFile', r.ChefDeFile), refText('Consortium', r.Consortium)].join(" ")))}" onclick="selectRow(${r.__id})">
       <div class="picker-item-dot" style="background:${colors.color}"></div>
       <span class="picker-item-name">${esc(r.Projet)}</span>
       ${topic}
@@ -1517,10 +1473,10 @@ function fillFiche(r) {
   lienEl.style.pointerEvents = lien ? '' : 'none';
 
   // Texte simple
-  sv('f_chef', r.ChefDeFile);
+  buildRef('cl_chef', r, 'ChefDeFile');
 
   // Choice lists
-  buildCL('cl_consortium', r, 'Consortium');
+  buildRef('cl_consortium', r, 'Consortium');
   buildCL('cl_spin',       r, 'ParticipantsSPIN');
   buildCL('cl_etat',       r, 'ParticipationEtat');
   buildCL('cl_horsspin',   r, 'HorsSPIN');
@@ -1600,6 +1556,347 @@ function autoH(el) {
 }
 
 /* ═══════════════════════════════════════════════════════
+   RÉFÉRENCES — CHEF DE FILE (Ref) ET CONSORTIUM (RefList)
+═══════════════════════════════════════════════════════ */
+var refData = {};          // colonne du widget → { kind, tableId, nameCol, rows[], byId }
+var refLoadedAt = 0;
+var refLoading = null;
+const REF_COLUMNS = ['ChefDeFile', 'Consortium'];
+
+/* Lit, pour chaque colonne Référence, la table liée et la colonne affichée. */
+function loadRefs(force) {
+  if (!force && Date.now() - refLoadedAt < 15000 && Object.keys(refData).length) return Promise.resolve(refData);
+  if (refLoading) return refLoading;
+
+  refLoading = (async () => {
+    try {
+      const tableName = await grist.selectedTable.getTableId();
+      const [tables, cols] = await Promise.all([
+        grist.docApi.fetchTable('_grist_Tables'),
+        grist.docApi.fetchTable('_grist_Tables_column')
+      ]);
+
+      const tIdx = tables.tableId.indexOf(tableName);
+      if (tIdx < 0) throw new Error('table introuvable');
+      const tRef = tables.id[tIdx];
+      const next = {};
+
+      for (const widgetCol of REF_COLUMNS) {
+        const realId = (currentMaps && currentMaps[widgetCol]) || widgetCol;
+        const i = cols.parentId.findIndex((p, k) => p === tRef && cols.colId[k] === realId);
+        if (i < 0) continue;
+
+        const m = /^(Ref|RefList):(.+)$/.exec(cols.type[i] || '');
+        if (!m) continue;
+
+        let nameCol = null;
+        const vis = cols.visibleCol ? cols.visibleCol[i] : 0;
+        if (vis) { const k = cols.id.indexOf(vis); if (k >= 0) nameCol = cols.colId[k]; }
+
+        const target = await grist.docApi.fetchTable(m[2]);
+        if (!nameCol) nameCol = Object.keys(target).find(k => k !== 'id' && k !== 'manualSort' && !k.startsWith('gristHelper_'));
+        if (!nameCol || !target[nameCol]) continue;
+
+        const rows = target.id
+          .map((id, j) => ({ id, name: String(target[nameCol][j] == null ? '' : target[nameCol][j]) }))
+          .filter(r => r.name);
+
+        next[widgetCol] = { kind: m[1], tableId: m[2], nameCol, rows, byId: new Map(rows.map(r => [r.id, r.name])) };
+      }
+
+      refData = next;
+      refLoadedAt = Date.now();
+    } catch (e) {
+      console.warn('[REX] références illisibles :', e);
+    } finally {
+      refLoading = null;
+    }
+    return refData;
+  })();
+
+  return refLoading;
+}
+
+/* Valeur d'une colonne Référence ou Liste de références → liste d'identifiants. */
+function refIds(val) {
+  if (val == null || val === '' || val === 0) return [];
+  if (typeof val === 'number') return [val];
+  if (Array.isArray(val)) {
+    if (val[0] === 'L') return val.slice(1).filter(Number.isFinite);
+    if (val[0] === 'r' && Array.isArray(val[2])) return val[2].filter(Number.isFinite);
+    if (val[0] === 'R' && Number.isFinite(val[2])) return [val[2]];
+    return val.filter(x => typeof x === 'number');
+  }
+  return [];
+}
+
+function refName(widgetCol, id) {
+  const d = refData[widgetCol];
+  return d && d.byId.has(id) ? d.byId.get(id) : null;
+}
+
+function refText(widgetCol, val) {
+  return refIds(val).map(id => refName(widgetCol, id) || ('#' + id)).join(', ');
+}
+
+function orgLink(id) {
+  return ORG_LINK_TEMPLATE ? ORG_LINK_TEMPLATE.replace('{id}', String(id)) : '';
+}
+
+function refKind(widgetCol) {
+  return (refData[widgetCol] && refData[widgetCol].kind) || (widgetCol === 'ChefDeFile' ? 'Ref' : 'RefList');
+}
+
+function buildRef(containerId, record, widgetCol) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const selected = refIds(record ? record[widgetCol] : null);
+
+  container.innerHTML = '';
+  container.dataset.widgetCol = widgetCol;
+  container.dataset.selected = JSON.stringify(selected);
+
+  const tagsDiv = document.createElement('div');
+  tagsDiv.className = 'cl-tags';
+  tagsDiv.id = containerId + '_tags';
+  container.appendChild(tagsDiv);
+
+  const addDiv = document.createElement('div');
+  addDiv.className = 'cl-add';
+
+  const inp = document.createElement('input');
+  inp.className = 'cl-inp';
+  inp.type = 'text';
+  inp.placeholder = refKind(widgetCol) === 'Ref' ? 'Choisir…' : 'Ajouter…';
+  inp.setAttribute('autocomplete', 'off');
+
+  const drop = document.createElement('div');
+  drop.className = 'cl-dropdown';
+
+  addDiv.appendChild(inp);
+  addDiv.appendChild(drop);
+  container.appendChild(addDiv);
+  container._addDiv = addDiv;
+
+  renderRefTags(containerId);
+
+  inp.addEventListener('focus', () => refreshRefDrop(containerId, inp, drop));
+  inp.addEventListener('input', () => refreshRefDrop(containerId, inp, drop));
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && inp.value.trim()) {
+      e.preventDefault();
+      const first = drop.querySelector('.cl-opt');
+      if (first) first.click();
+    }
+    if (e.key === 'Escape') { drop.classList.remove('show'); inp.blur(); }
+  });
+  document.addEventListener('click', e => {
+    if (!addDiv.contains(e.target)) drop.classList.remove('show');
+  }, true);
+}
+
+function renderRefTags(containerId) {
+  const container = document.getElementById(containerId);
+  const tagsDiv = document.getElementById(containerId + '_tags');
+  if (!container || !tagsDiv) return;
+
+  const widgetCol = container.dataset.widgetCol;
+  const selected = JSON.parse(container.dataset.selected || '[]');
+
+  tagsDiv.innerHTML = '';
+
+  selected.forEach(id => {
+    const name = refName(widgetCol, id);
+    const tag = document.createElement('span');
+    tag.className = 'cl-tag' + (name ? '' : ' missing');
+
+    const link = name ? orgLink(id) : '';
+    tag.innerHTML = (link
+      ? `<a class="ref-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Ouvrir la fiche organisation">${esc(name)}</a>`
+      : `<span>${esc(name || ('#' + id))}</span>`) + '<span class="cl-tag-x" title="Retirer">×</span>';
+
+    tag.querySelector('.cl-tag-x').onclick = () => removeRef(containerId, id);
+    tagsDiv.appendChild(tag);
+  });
+
+  // Chef de file : une seule valeur, le champ de saisie disparaît tant qu'elle est renseignée.
+  if (container._addDiv) container._addDiv.style.display = refKind(widgetCol) === 'Ref' && selected.length ? 'none' : '';
+}
+
+function refreshRefDrop(containerId, inp, drop) {
+  const container = document.getElementById(containerId);
+  const widgetCol = container.dataset.widgetCol;
+  const selected = JSON.parse(container.dataset.selected || '[]');
+  const d = refData[widgetCol];
+
+  drop.innerHTML = '';
+
+  if (!d) {
+    drop.innerHTML = '<div class="cl-empty">Liste indisponible (droits de lecture de la table liée ?)</div>';
+    drop.classList.add('show');
+    return;
+  }
+
+  const q = normalizeText(inp.value);
+  const exact = d.rows.some(r => normalizeText(r.name) === q);
+  const options = d.rows
+    .filter(r => !selected.includes(r.id) && (!q || normalizeText(r.name).includes(q)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }))
+    .slice(0, 80);
+
+  options.forEach(r => {
+    const item = document.createElement('div');
+    item.className = 'cl-opt';
+    item.textContent = r.name;
+    item.onclick = () => pickRef(containerId, r.id, inp, drop);
+    drop.appendChild(item);
+  });
+
+  if (q && !exact) {
+    const item = document.createElement('div');
+    item.className = 'cl-opt';
+    item.style.fontStyle = 'italic';
+    item.innerHTML = `<svg class="cl-opt-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Créer « ${esc(inp.value.trim())} »`;
+    item.onclick = () => createRef(containerId, inp.value.trim(), inp, drop);
+    drop.appendChild(item);
+  }
+
+  if (!drop.children.length) drop.innerHTML = '<div class="cl-empty">Tapez pour rechercher ou créer</div>';
+
+  drop.classList.add('show');
+  const rect = inp.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  const spaceAbove = rect.top;
+  drop.classList.toggle('up', spaceBelow < 190 && spaceAbove > spaceBelow);
+}
+
+function commitRef(containerId, ids) {
+  const container = document.getElementById(containerId);
+  const widgetCol = container.dataset.widgetCol;
+
+  container.dataset.selected = JSON.stringify(ids);
+  renderRefTags(containerId);
+
+  // Ref : identifiant (0 = vide) ; RefList : ["L", id, id…]
+  queueUpdate(widgetCol, refKind(widgetCol) === 'Ref' ? (ids[0] || 0) : ['L', ...ids]);
+}
+
+function pickRef(containerId, id, inp, drop) {
+  const container = document.getElementById(containerId);
+  const current = JSON.parse(container.dataset.selected || '[]');
+  const single = refKind(container.dataset.widgetCol) === 'Ref';
+
+  inp.value = '';
+  drop.classList.remove('show');
+  if (current.includes(id)) return;
+
+  commitRef(containerId, single ? [id] : [...current, id]);
+}
+
+async function createRef(containerId, name, inp, drop) {
+  const container = document.getElementById(containerId);
+  const widgetCol = container.dataset.widgetCol;
+  const d = refData[widgetCol];
+  if (!d || !name) return;
+
+  inp.value = '';
+  drop.classList.remove('show');
+
+  try {
+    const res = await grist.getTable(d.tableId).create({ fields: { [d.nameCol]: name } });
+    const created = Array.isArray(res) ? res[0] : res;
+    const id = created && created.id;
+    if (!id) throw new Error('identifiant non reçu');
+
+    d.rows.push({ id, name });
+    d.byId.set(id, name);
+
+    pickRef(containerId, id, inp, drop);
+    toast('« ' + name + ' » créé et ajouté', 'ok');
+  } catch (e) {
+    console.error('[REX] création impossible', e);
+    toast('Création impossible : ' + (e && e.message ? e.message : e), 'err');
+  }
+}
+
+function removeRef(containerId, id) {
+  const container = document.getElementById(containerId);
+  const current = JSON.parse(container.dataset.selected || '[]');
+  commitRef(containerId, current.filter(x => x !== id));
+}
+
+/* Réaffiche les bulles quand les libellés viennent d'être lus (sans gêner une saisie en cours). */
+function refreshRefChips() {
+  if (currentRowId == null || currentPage !== 'fiche') return;
+  if (Object.keys(pending).length || savingCount > 0) return;
+
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#cl_chef, #cl_consortium')) return;
+
+  const rec = allRecords.find(r => r.__id === currentRowId);
+  if (!rec) return;
+
+  buildRef('cl_chef', rec, 'ChefDeFile');
+  buildRef('cl_consortium', rec, 'Consortium');
+}
+
+/* ═══════════════════════════════════════════════════════
+   LIEN DE PARTAGE D'UNE FICHE
+═══════════════════════════════════════════════════════ */
+function ficheLink(rowId) {
+  return FICHE_LINK_TEMPLATE.replace('{id}', String(rowId));
+}
+
+async function copyFicheLink() {
+  if (currentRowId == null) { toast('Aucune fiche sélectionnée', 'err'); return; }
+  const link = ficheLink(currentRowId);
+
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    }
+  } catch (e) { /* on essaie la méthode suivante */ }
+
+  if (!copied) {
+    try {
+      const helper = document.createElement('textarea');
+      helper.value = link;
+      helper.style.position = 'fixed';
+      helper.style.opacity = '0';
+      document.body.appendChild(helper);
+      helper.select();
+      copied = document.execCommand('copy');
+      helper.remove();
+    } catch (e) { copied = false; }
+  }
+
+  const pop = document.getElementById('linkPop');
+
+  if (copied) {
+    if (pop) pop.classList.remove('show');
+    toast('Lien de la fiche copié ✓', 'ok');
+    return;
+  }
+
+  // Copie bloquée par le navigateur : on affiche le lien pour le copier à la main.
+  const input = document.getElementById('linkPopInput');
+  if (pop && input) {
+    input.value = link;
+    pop.classList.add('show');
+    input.focus();
+    input.select();
+  }
+}
+
+document.addEventListener('click', e => {
+  const pop = document.getElementById('linkPop');
+  if (pop && !pop.contains(e.target) && !e.target.closest('#shareBtn')) pop.classList.remove('show');
+});
+
+/* ═══════════════════════════════════════════════════════
    CHOICE LIST
 ═══════════════════════════════════════════════════════ */
 
@@ -1630,11 +1927,8 @@ function buildCL(containerId, mappedRecord, widgetColName) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  // Les participants sont stockés comme IDs de Contacts ; les autres listes
-  // conservent leur traitement existant.
-  const selected = REF_LIST_COLUMNS.has(widgetColName)
-    ? decodeRefList(mappedRecord?.[widgetColName])
-    : decodeChoiceList(mappedRecord?.[widgetColName]);
+  // mapColumnNames() fournit déjà les valeurs sous les noms de colonnes du widget.
+  const selected = decodeChoiceList(mappedRecord?.[widgetColName]);
 
   container.innerHTML = '';
   container.dataset.widgetCol = widgetColName;
@@ -1682,21 +1976,11 @@ function buildCL(containerId, mappedRecord, widgetColName) {
 function renderCLTags(containerId, selected) {
   const tagsDiv = document.getElementById(containerId + '_tags');
   if (!tagsDiv) return;
-  const container = document.getElementById(containerId);
-  const widgetColName = container?.dataset.widgetCol;
-  const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
-  const isOrganisationRef = ORGANISATION_REF_COLUMNS.has(widgetColName);
-
   tagsDiv.innerHTML = '';
   selected.forEach(val => {
     const tag = document.createElement('span');
     tag.className = 'cl-tag';
-    const label = isContactRef
-      ? (contactsById.get(Number(val)) || ('Contact #' + val))
-      : isOrganisationRef
-        ? (organisationsById.get(Number(val)) || ('Organisation #' + val))
-        : String(val);
-    tag.innerHTML = `${esc(label)}<span class="cl-tag-x">×</span>`;
+    tag.innerHTML = `${esc(val)}<span class="cl-tag-x">×</span>`;
     tag.querySelector('.cl-tag-x').onclick = () => removeCLItem(containerId, val);
     tagsDiv.appendChild(tag);
   });
@@ -1704,64 +1988,39 @@ function renderCLTags(containerId, selected) {
 
 function refreshDrop(containerId, widgetColName, inp, drop) {
   const container = document.getElementById(containerId);
-  const current = JSON.parse(container.dataset.selected || '[]');
-  const q = inp.value.trim().toLowerCase();
-  const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
-  const isOrganisationRef = ORGANISATION_REF_COLUMNS.has(widgetColName);
+  const current   = JSON.parse(container.dataset.selected || '[]');
+  const q         = inp.value.trim().toLowerCase();
+  const existing  = extractChoicesFromRecords(widgetColName);
+  let   options   = existing.filter(v => !current.includes(v));
+  if (q) options  = options.filter(v => v.toLowerCase().includes(q));
 
   drop.innerHTML = '';
 
-  if (isContactRef || isOrganisationRef) {
-    // Les options proviennent de la table référencée et les valeurs stockées
-    // sont les IDs de lignes Grist, jamais les libellés.
-    const sourceList = isContactRef ? contactsList : organisationsList;
-    const options = sourceList.filter(c =>
-      !current.includes(c.id) && (!q || c.name.toLowerCase().includes(q))
-    );
-
-    options.forEach(contact => {
-      const item = document.createElement('div');
-      item.className = 'cl-opt';
-      item.textContent = contact.name;
-      item.onclick = () => confirmAdd(containerId, widgetColName, contact.id, inp, drop);
-      drop.appendChild(item);
-    });
-
-    if (drop.children.length === 0) {
-      drop.innerHTML = '<div class="cl-empty">' +
-        (q ? 'Aucun contact correspondant' : 'Aucun autre contact disponible') +
-        '</div>';
-    }
-  } else {
-    const existing = extractChoicesFromRecords(widgetColName);
-    let options = existing.filter(v => !current.includes(v));
-    if (q) options = options.filter(v => v.toLowerCase().includes(q));
-
-    // Option « Ajouter X » conservée pour les listes non liées à Contacts.
-    if (q && !existing.some(v => v.toLowerCase() === q)) {
-      const item = document.createElement('div');
-      item.className = 'cl-opt';
-      item.innerHTML = `<svg class="cl-opt-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-      </svg>Ajouter « ${esc(inp.value.trim())} »`;
-      item.style.fontStyle = 'italic';
-      item.onclick = () => confirmAdd(containerId, widgetColName, inp.value.trim(), inp, drop);
-      drop.appendChild(item);
-    }
-
-    options.forEach(v => {
-      const item = document.createElement('div');
-      item.className = 'cl-opt';
-      item.textContent = v;
-      item.onclick = () => confirmAdd(containerId, widgetColName, v, inp, drop);
-      drop.appendChild(item);
-    });
-
-    if (drop.children.length === 0) {
-      drop.innerHTML = '<div class="cl-empty">Tapez pour ajouter un élément</div>';
-    }
+  // Option "Ajouter X" si valeur inconnue
+  if (q && !existing.some(v => v.toLowerCase() === q)) {
+    const item = document.createElement('div');
+    item.className = 'cl-opt';
+    item.innerHTML = `<svg class="cl-opt-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+    </svg>Ajouter « ${esc(inp.value.trim())} »`;
+    item.style.fontStyle = 'italic';
+    item.onclick = () => confirmAdd(containerId, widgetColName, inp.value.trim(), inp, drop);
+    drop.appendChild(item);
   }
 
+  options.forEach(v => {
+    const item = document.createElement('div');
+    item.className = 'cl-opt';
+    item.textContent = v;
+    item.onclick = () => confirmAdd(containerId, widgetColName, v, inp, drop);
+    drop.appendChild(item);
+  });
+
+  if (drop.children.length === 0) {
+    drop.innerHTML = '<div class="cl-empty">Tapez pour ajouter un élément</div>';
+  }
+
+  // Ouvre la liste vers le haut si l'espace disponible sous le champ est insuffisant.
   drop.classList.add('show');
   const rect = inp.getBoundingClientRect();
   const spaceBelow = window.innerHeight - rect.bottom;
@@ -1784,42 +2043,24 @@ var lastFilledRow = null;
 var warnedChoices = {};
 
 async function confirmAdd(containerId, widgetColName, value, inp, drop) {
-  const container = document.getElementById(containerId);
-  if (!container) return;
-
-  const isContactRef = CONTACT_REF_COLUMNS.has(widgetColName);
-  const isOrganisationRef = ORGANISATION_REF_COLUMNS.has(widgetColName);
-  if (isContactRef || isOrganisationRef) {
-    const refId = Number(value);
-    const knownIds = isContactRef ? contactsById : organisationsById;
-    if (!Number.isFinite(refId) || !knownIds.has(refId)) return;
-
-    const current = decodeRefList(JSON.parse(container.dataset.selected || '[]'));
-    inp.value = '';
-    drop.classList.remove('show');
-    if (current.includes(refId)) return;
-
-    const next = [...current, refId];
-    container.dataset.selected = JSON.stringify(next);
-    renderCLTags(containerId, next);
-    queueUpdate(widgetColName, encodeRefList(next));
-    await flush();
-    return;
-  }
-
   value = String(value || '').trim();
   if (!value) return;
+
+  const container = document.getElementById(containerId);
   const current = JSON.parse(container.dataset.selected || '[]');
 
   inp.value = '';
   drop.classList.remove('show');
   if (current.includes(value)) return;
 
+  // 1) La fiche est mise à jour et enregistrée tout de suite : ce n'est plus bloqué par la liste officielle.
   const next = [...current, value];
   container.dataset.selected = JSON.stringify(next);
   renderCLTags(containerId, next);
   queueUpdate(widgetColName, encodeChoiceList(next));
   await flush();
+
+  // 2) Ensuite seulement, on essaie d'inscrire le nom dans la liste officielle de la colonne.
   registerChoice(widgetColName, value);
 }
 
@@ -1877,12 +2118,11 @@ async function addChoiceToColumn(widgetColName, value) {
 function removeCLItem(containerId, value) {
   const container = document.getElementById(containerId);
   const widgetCol = container.dataset.widgetCol;
-  const current = JSON.parse(container.dataset.selected || '[]');
-  const isRefList = REF_LIST_COLUMNS.has(widgetCol);
-  const next = current.filter(v => isRefList ? Number(v) !== Number(value) : v !== value);
+  const current   = JSON.parse(container.dataset.selected || '[]');
+  const next      = current.filter(v => v !== value);
   container.dataset.selected = JSON.stringify(next);
   renderCLTags(containerId, next);
-  queueUpdate(widgetCol, isRefList ? encodeRefList(next) : encodeChoiceList(next));
+  queueUpdate(widgetCol, encodeChoiceList(next));
 }
 
 /* ═══ MONTANTS (inchangé) ═══ */
@@ -2044,8 +2284,8 @@ function exportDocx() {
 <p class="meta">${t(r.DemarcheEvaluation || 'Démarche non renseignée')} · ${t(r.Operateur)} · ${fmtDate(r.Debut)} · ${t(r.Horaires)} · ${r.Tenue ? '✓ Audition tenue' : '✗ Audition non tenue'}</p>
 <hr style="border:none;border-top:1.5pt solid #1b3f6b;margin-bottom:14pt;"/>
 <h2>Informations générales</h2>
-<p class="lbl">Chef de file</p><p class="val">${t(r.ChefDeFile)}</p>
-<p class="lbl">Membres du consortium</p><p class="val">${cl('Consortium')}</p>
+<p class="lbl">Chef de file</p><p class="val">${esc(refText('ChefDeFile', r.ChefDeFile) || '—')}</p>
+<p class="lbl">Membres du consortium</p><p class="val">${esc(refText('Consortium', r.Consortium) || '—')}</p>
 <h2>Participants</h2>
 <div class="g2">
   <div class="c">
