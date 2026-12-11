@@ -1018,8 +1018,8 @@ async function ensureOrganisationsLoaded() {
       grist.docApi.fetchTable('_grist_Tables'),
       grist.docApi.fetchTable('_grist_Tables_column')
     ]);
-    const tableIndex = (tables.tableId || []).indexOf('Organisations');
-    if (tableIndex < 0) throw new Error('Table Organisations introuvable');
+    const tableIndex = (tables.tableId || []).indexOf('ORGANISATIONS');
+    if (tableIndex < 0) throw new Error('Table ORGANISATIONS introuvable');
     const tableRef = tables.id[tableIndex];
     const colIndex = (columns.parentId || []).findIndex((parentId, i) =>
       parentId === tableRef &&
@@ -1028,9 +1028,9 @@ async function ensureOrganisationsLoaded() {
        columns.colId?.[i] === 'Nom_de_lorganisation' ||
        columns.colId?.[i] === 'Nom_de_l_organisation_')
     );
-    if (colIndex < 0) throw new Error("Colonne « Nom de l'organisation » introuvable dans Organisations");
+    if (colIndex < 0) throw new Error("Colonne « Nom de l'organisation » introuvable dans ORGANISATIONS");
     const nameColId = columns.colId[colIndex];
-    const organisationRows = await grist.docApi.fetchTable('Organisations');
+    const organisationRows = await grist.docApi.fetchTable('ORGANISATIONS');
     const rowIds = organisationRows.id || [];
     const names = organisationRows[nameColId] || [];
     organisationsById = new Map();
