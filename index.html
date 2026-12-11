@@ -1011,9 +1011,9 @@ grist.ready({
     { name: 'Debut',            title: 'Date de début',                 type: 'DateTime',   optional: true  },
     { name: 'Horaires',         title: 'Horaires (affichage)',          type: 'Text',       optional: true  },
     { name: 'Tenue',            title: "Tenue de l'audition",           type: 'Bool',       optional: true  },
-    { name: 'ParticipantsSPIN', title: 'Participants SPIN',             type: 'RefList', optional: true  },
-    { name: 'ParticipationEtat',title: 'Participation État',            type: 'RefList', optional: true  },
-    { name: 'HorsSPIN',         title: 'Participants hors SPIN',        type: 'RefList', optional: true  },
+    { name: 'ParticipantsSPIN', title: 'Participants SPIN',             optional: true  },
+    { name: 'ParticipationEtat',title: 'Participation État',            optional: true  },
+    { name: 'HorsSPIN',         title: 'Participants hors SPIN',        optional: true  },
     { name: 'MontantProjet',    title: 'Montant total du projet (€)',   type: 'Numeric',    optional: true  },
     { name: 'MontantAide',      title: "Montant total d'aide (€)",      type: 'Numeric',    optional: true  },
     { name: 'Subventions',      title: 'Subventions (€)',               type: 'Numeric',    optional: true  },
@@ -1532,13 +1532,7 @@ function fillFiche(r) {
   lienEl.style.pointerEvents = lien ? '' : 'none';
 
   // Texte simple
-  buildRef('cl_chef', r, 'ChefDeFile');
-
-  // Choice lists
-  buildRef('cl_consortium', r, 'Consortium');
-  buildCL('cl_spin',       r, 'ParticipantsSPIN');
-  buildCL('cl_etat',       r, 'ParticipationEtat');
-  buildCL('cl_horsspin',   r, 'HorsSPIN');
+  REF_COLUMNS.forEach(c => buildListCol(r, c));
 
   // Montants
   setMontant('f_mProjet', r.MontantProjet);
@@ -1620,7 +1614,17 @@ function autoH(el) {
 var refData = {};          // colonne du widget → { kind, tableId, nameCol, rows[], byId }
 var refLoadedAt = 0;
 var refLoading = null;
-const REF_COLUMNS = ['ChefDeFile', 'Consortium'];
+const REF_COLUMNS = ['ChefDeFile', 'Consortium', 'ParticipantsSPIN', 'ParticipationEtat', 'HorsSPIN'];
+const LIST_CONTAINERS = { ChefDeFile: 'cl_chef', Consortium: 'cl_consortium', ParticipantsSPIN: 'cl_spin', ParticipationEtat: 'cl_etat', HorsSPIN: 'cl_horsspin' };
+const ORG_COLUMNS = ['ChefDeFile', 'Consortium'];   // seules colonnes dont les bulles mènent à une fiche Organisation
+
+/* Colonne Référence → bulles liées à la table ; sinon liste de choix classique. */
+function buildListCol(record, widgetCol) {
+  const id = LIST_CONTAINERS[widgetCol];
+  if (refData[widgetCol]) buildRef(id, record, widgetCol);
+  else if (widgetCol === 'ChefDeFile' || widgetCol === 'Consortium') buildRef(id, record, widgetCol);
+  else buildCL(id, record, widgetCol);
+}
 
 /* Lit, pour chaque colonne Référence, la table liée et la colonne affichée. */
 function loadRefs(force) {
@@ -1738,7 +1742,7 @@ async function loadRawRefs() {
     REF_COLUMNS.forEach(widgetCol => {
       const realId = (currentMaps && currentMaps[widgetCol]) || widgetCol;
       const col = t[realId];
-      if (!col) return;
+      if (!col || !refData[widgetCol]) return;
       const m = new Map();
       t.id.forEach((id, i) => m.set(id, refIds(col[i])));
       next[widgetCol] = m;
@@ -1821,7 +1825,7 @@ function renderRefTags(containerId) {
     const tag = document.createElement('span');
     tag.className = 'cl-tag' + (name ? '' : ' missing');
 
-    const link = name ? orgLink(id) : '';
+    const link = name && ORG_COLUMNS.includes(widgetCol) ? orgLink(id) : '';
     tag.innerHTML = (link
       ? `<a class="ref-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Ouvrir la fiche organisation">${esc(name)}</a>`
       : `<span>${esc(name || ('#' + id))}</span>`) + '<span class="cl-tag-x" title="Retirer">×</span>';
@@ -1969,13 +1973,12 @@ function refreshRefChips() {
   if (Object.keys(pending).length || savingCount > 0) return;
 
   const a = document.activeElement;
-  if (a && a.closest && a.closest('#cl_chef, #cl_consortium')) return;
+  if (a && a.closest && a.closest('#cl_chef, #cl_consortium, #cl_spin, #cl_etat, #cl_horsspin')) return;
 
   const rec = allRecords.find(r => r.__id === currentRowId);
   if (!rec) return;
 
-  buildRef('cl_chef', rec, 'ChefDeFile');
-  buildRef('cl_consortium', rec, 'Consortium');
+  REF_COLUMNS.forEach(c => buildListCol(rec, c));
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -2393,6 +2396,7 @@ function exportDocx() {
   const t   = v => esc(v ? String(v) : '—');
   const pre = v => v ? `<div style="white-space:pre-wrap;">${esc(String(v))}</div>` : '<em>—</em>';
   const cl = widgetCol => {
+    if (refData[widgetCol]) return esc(refText(widgetCol, r?.[widgetCol], r) || '—');
     const vals = decodeChoiceList(r?.[widgetCol]);
     return vals.length ? esc(vals.join(', ')) : '—';
   };
