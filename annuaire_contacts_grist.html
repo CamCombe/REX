@@ -664,6 +664,8 @@
        Une fois choisie, le nom reste dans le champ (en gras, avec une coche) ; la croix du champ la retire. */
     .banner .organisation-selected { display: none; }
     .org-create-line { margin: 2px 0 10px; }
+    .org-edit-btn[hidden], .org-pick[hidden], .org-name[hidden] { display: none; }
+    #newOrgClear { font-size: 18px; line-height: 1; padding: 2px 8px; }
 
     .org-pick-input.chosen {
       font-weight: 700;
@@ -1553,9 +1555,14 @@
           </div>
 
           <div class="org-edit-line org-create-line">
-            <div class="org-pick">
-              <input id="organisationSearch" class="org-pick-input" type="search" autocomplete="off"
-                placeholder="Organisation (facultatif)…"
+            <span class="org-name empty" id="newOrgLabel">Aucune organisation</span>
+            <button class="org-edit-btn" type="button" id="newOrgEdit"
+              title="Rattacher à une organisation" aria-label="Rattacher à une organisation">${EDIT_ICON}</button>
+            <button class="org-edit-btn" type="button" id="newOrgClear" hidden
+              title="Retirer l'organisation" aria-label="Retirer l'organisation">×</button>
+            <div class="org-pick" id="newOrgPick" hidden>
+              <input id="organisationSearch" class="org-pick-input" type="text" autocomplete="off"
+                placeholder="Rechercher une organisation…"
                 aria-label="Rechercher une organisation">
               <div id="organisationOptions" class="organisation-options"></div>
             </div>
@@ -1646,6 +1653,36 @@
     });
 
     orgSearch.addEventListener("focus", () => renderOrganisationResults(orgSearch.value));
+
+    /* Libellé + crayon : le champ de recherche n'apparaît qu'au clic */
+    const openPick = () => {
+      $("newOrgLabel").hidden = true;
+      $("newOrgEdit").hidden = true;
+      $("newOrgClear").hidden = true;
+      $("newOrgPick").hidden = false;
+      orgSearch.value = "";
+      orgSearch.focus();
+    };
+
+    $("newOrgEdit").addEventListener("click", openPick);
+    $("newOrgLabel").addEventListener("click", openPick);
+
+    $("newOrgClear").addEventListener("click", () => {
+      state.selectedOrganisationId = null;
+      orgSearch.value = "";
+      renderSelectedOrganisation(null);
+      resetNewOrgLine();
+    });
+
+    orgSearch.addEventListener("keydown", e => {
+      if (e.key === "Escape" && state.selectedOrganisationId == null) resetNewOrgLine();
+    });
+
+    orgSearch.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        if (state.selectedOrganisationId == null && document.activeElement !== orgSearch) resetNewOrgLine();
+      }, 200);
+    });
 
     enableListNav(orgSearch, $("organisationOptions"), ".organisation-option");
 
@@ -3618,10 +3655,34 @@
     box.classList.add("open");
   }
 
+  /* Retour à l'affichage « libellé + crayon » (sans organisation choisie) */
+  function resetNewOrgLine() {
+    const label = $("newOrgLabel");
+    if (!label) return;
+
+    label.hidden = false;
+    label.textContent = "Aucune organisation";
+    label.classList.add("empty");
+    $("newOrgEdit").hidden = false;
+    $("newOrgClear").hidden = true;
+    $("newOrgPick").hidden = true;
+    $("organisationOptions").classList.remove("open");
+  }
+
   function renderSelectedOrganisation(org) {
 
     const container = $("organisationSelected");
     if (!container) return;
+
+    /* Organisation choisie : le champ se referme et le nom s'affiche, comme sur une fiche */
+    if (org && $("newOrgLabel")) {
+      $("newOrgLabel").hidden = false;
+      $("newOrgLabel").textContent = org.name;
+      $("newOrgLabel").classList.remove("empty");
+      $("newOrgEdit").hidden = false;
+      $("newOrgClear").hidden = false;
+      $("newOrgPick").hidden = true;
+    }
 
     const pickInput = $("organisationSearch");
     if (pickInput) pickInput.classList.toggle("chosen", !!org);
