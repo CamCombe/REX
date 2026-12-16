@@ -1730,6 +1730,16 @@
       if (typeof colId === "string" && colId) fields[colId] = v;
     }
 
+    /* Un nouveau contact est actif par défaut (colonne « Contact actif ? » cochée) */
+    const activeColId = state.mappings && typeof state.mappings.active === "string"
+      ? state.mappings.active
+      : "";
+
+    if (activeColId && fields[activeColId] === undefined) {
+      const ref = await detectContactsRef();
+      fields[activeColId] = yesNoValue(ref.activeCol || { type: "Bool", choices: [] }, true);
+    }
+
     /* Rattachement à l'organisation : vraie référence Grist (identifiant de ligne) */
     if (state.selectedOrganisationId != null) {
 
@@ -2448,10 +2458,6 @@
             <span>Fiche contact</span>
 
             <div class="banner-right">
-              ${c.id
-                ? `<span class="contact-id">${escapeHtml(c.id)}</span>`
-                : ""}
-
               <button class="status-toggle ${activeClass}"
                 type="button"
                 data-active-toggle
@@ -2535,7 +2541,10 @@
 
         </div>
 
-        <footer class="meta-foot" ${c.created || c.updated || c.updatedBy ? "" : "hidden"}>
+        <footer class="meta-foot" ${c.id || c.created || c.updated || c.updatedBy ? "" : "hidden"}>
+          ${c.id
+            ? `<span>ID ${escapeHtml(c.id)}</span>`
+            : ""}
           ${c.created
             ? `<span>Créée le ${escapeHtml(c.created)}</span>`
             : ""}
@@ -2678,7 +2687,7 @@
   /* Colonne Référence de Contacts vers Organisation : détectée automatiquement
      (si elle n'est pas associée dans les options du widget) */
 
-  const contactsRef = { loaded: false, tableId: null, colId: null, mainCol: null, updatedByCol: null };
+  const contactsRef = { loaded: false, tableId: null, colId: null, mainCol: null, updatedByCol: null, activeCol: null };
 
   async function detectContactsRef() {
 
@@ -2718,6 +2727,23 @@
 
         contactsRef.tableId = tables.tableId[t];
         contactsRef.updatedByCol = upd ? upd.colId : null;
+
+        /* Colonne « Contact actif » : type et choix, pour savoir quoi écrire (case cochée, « Oui »…) */
+        const mappedActive = state.mappings && typeof state.mappings.active === "string"
+          ? state.mappings.active
+          : null;
+        const actPick = mappedActive ? cols.find(c => c.colId === mappedActive) : null;
+
+        if (actPick) {
+          let ao = {};
+          try { ao = JSON.parse(actPick.wo || "{}"); } catch (e) { /* ignoré */ }
+
+          contactsRef.activeCol = {
+            colId: actPick.colId,
+            type: actPick.type,
+            choices: Array.isArray(ao.choices) ? ao.choices : []
+          };
+        }
 
         if (!refs.length) break;
 
