@@ -616,6 +616,60 @@
     }
 
     .org-open:hover { background: rgba(255,255,255,.12); opacity: 1; }
+
+    /* Changer l'organisation d'un contact */
+    .org-edit-line { flex-wrap: wrap; }
+
+    .org-edit-btn {
+      border: 0;
+      background: transparent;
+      color: #E6F0F8;
+      display: inline-flex;
+      padding: 5px;
+      border-radius: 6px;
+      opacity: .75;
+      flex: 0 0 auto;
+    }
+
+    .org-edit-btn:hover { background: rgba(255,255,255,.14); opacity: 1; }
+
+    .org-pick { position: relative; flex: 1 1 260px; max-width: 460px; }
+
+    .org-pick-input {
+      width: 100%;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 11px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+      font-size: 14px;
+    }
+
+    .org-pick .organisation-options { color: var(--text); }
+
+    .org-pick-btn {
+      border: 0;
+      background: rgba(255,255,255,.14);
+      color: #fff;
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .org-pick-btn:hover { background: rgba(255,255,255,.26); }
+
+    /* Création d'un contact : organisation dans la bannière.
+       Une fois choisie, le nom reste dans le champ (en gras, avec une coche) ; la croix du champ la retire. */
+    .banner .organisation-selected { display: none; }
+    .org-create-line { margin: 2px 0 10px; }
+
+    .org-pick-input.chosen {
+      font-weight: 700;
+      color: #1F5F5B;
+      box-shadow: inset 4px 0 0 #2E9E5B;
+    }
     .role .editable-field { color: #C8D8E6; font-size: 13px; }
 
     .contact-value-wrap {
@@ -1498,30 +1552,22 @@
             ${editable("lastName", "", "Nom", "name-last")}
           </div>
 
+          <div class="org-edit-line org-create-line">
+            <div class="org-pick">
+              <input id="organisationSearch" class="org-pick-input" type="search" autocomplete="off"
+                placeholder="Organisation (facultatif)…"
+                aria-label="Rechercher une organisation">
+              <div id="organisationOptions" class="organisation-options"></div>
+            </div>
+            <div id="organisationSelected"></div>
+          </div>
+
           <div class="role">
             ${editable("role", "", "Fonction / rôle")}
           </div>
         </header>
 
         <div class="profile-body">
-
-          <section class="organisation-create">
-            <label for="organisationSearch">Organisation</label>
-
-            <div class="organisation-search">
-              <input id="organisationSearch" type="search" autocomplete="off"
-                placeholder="Rechercher une organisation…"
-                aria-label="Rechercher une organisation">
-              <div id="organisationOptions" class="organisation-options"></div>
-            </div>
-
-            <div id="organisationSelected"></div>
-
-            <p class="organisation-help">
-              Sélectionnez une organisation existante pour rattacher ce contact à sa fiche.
-              Ce champ est facultatif.
-            </p>
-          </section>
 
           <section>
             <h2 class="section-title">Coordonnées</h2>
@@ -2046,6 +2092,11 @@
 
     bindLinkedinEditButton();
 
+    /* CHANGEMENT D'ORGANISATION */
+
+    const editOrg = $("mainContent").querySelector("[data-edit-org]");
+    if (editOrg) editOrg.addEventListener("click", openOrgPicker);
+
     /* OUVERTURE DE LA FICHE ORGANISATION */
 
     $("mainContent").querySelectorAll("[data-open-org]").forEach(b =>
@@ -2163,6 +2214,125 @@
     });
   }
 
+  /* RATTACHER / CHANGER L'ORGANISATION D'UN CONTACT (a posteriori) */
+
+  async function setContactOrganisation(rec, org) {
+
+    let refCol = state.mappings && typeof state.mappings.organisationRef === "string"
+      ? state.mappings.organisationRef
+      : "";
+
+    if (!refCol) refCol = (await detectContactsRef()).colId || "";
+
+    if (!refCol) {
+      $("status").textContent =
+        "Impossible de trouver la colonne Référence vers les organisations dans la table Contacts " +
+        "(associez « Organisation (référence) » dans les options du widget).";
+      return false;
+    }
+
+    $("status").textContent = "Enregistrement…";
+
+    try {
+      await grist.getTable().update([{ id: rec.id, fields: { [refCol]: org ? org.id : 0 } }]);
+
+      if (!state.orgOverride) state.orgOverride = new Map();
+      state.orgOverride.set(rec.id, { id: org ? org.id : 0, name: org ? org.name : "" });
+
+      if (orgState.contactRefs) {
+        if (org) orgState.contactRefs.set(rec.id, org.id);
+        else orgState.contactRefs.delete(rec.id);
+      }
+
+      $("status").textContent = org ? "Organisation enregistrée." : "Organisation retirée.";
+      return true;
+
+    } catch (err) {
+      console.error("Changement d'organisation :", err);
+      const msg = err && err.message ? err.message : "";
+
+      $("status").textContent = /formula column/i.test(msg)
+        ? `Modification impossible : la colonne « ${refCol} » est une colonne de formule. ` +
+          "Associez « Organisation (référence) » à la colonne Référence de la table Contacts."
+        : "Enregistrement impossible : " + (msg || "vérifiez les droits.");
+      return false;
+    }
+  }
+
+  function openOrgPicker() {
+
+    const line = $("mainContent").querySelector(".org-edit-line");
+    const rec = state.currentRecord;
+    if (!line || !rec) return;
+
+    const hasOrg = !!(toRowId(rec.organisationRef) || text(rec.organisation) ||
+      (state.orgOverride && state.orgOverride.get(rec.id) && state.orgOverride.get(rec.id).id));
+
+    line.innerHTML = `
+      <div class="org-pick">
+        <input id="orgPickInput" class="org-pick-input" type="search" autocomplete="off"
+          placeholder="Rechercher une organisation…" aria-label="Rechercher une organisation">
+        <div id="orgPickOptions" class="organisation-options"></div>
+      </div>
+      ${hasOrg ? `<button class="org-pick-btn" type="button" data-pick-clear>Retirer</button>` : ""}
+      <button class="org-pick-btn" type="button" data-pick-cancel>Annuler</button>`;
+
+    const input = $("orgPickInput");
+    const box = $("orgPickOptions");
+
+    const cancel = () => renderProfile(state.currentRecord);
+
+    const draw = () => {
+      if (!state.organisationsLoaded) {
+        box.innerHTML = `<div class="organisation-empty">${
+          state.organisationsError
+            ? "Impossible de charger les organisations : " + escapeHtml(state.organisationsError)
+            : "Chargement des organisations…"}</div>`;
+        box.classList.add("open");
+        return;
+      }
+
+      const q = normalize(input.value);
+      const matches = state.organisations.filter(o => normalize(o.name).includes(q)).slice(0, 60);
+
+      box.innerHTML = matches.length
+        ? matches.map(o => `<button type="button" class="organisation-option" data-pick-org="${o.id}">
+            ${escapeHtml(o.name)}${o.detail ? ` <span class="muted-note">· ${escapeHtml(o.detail)}</span>` : ""}
+          </button>`).join("")
+        : `<div class="organisation-empty">Aucune organisation ne correspond. Créez-la d'abord depuis l'accueil (« Nouvelle organisation »).</div>`;
+
+      box.classList.add("open");
+
+      box.querySelectorAll("[data-pick-org]").forEach(b =>
+        b.addEventListener("click", async () => {
+          const org = state.organisations.find(o => o.id === Number(b.dataset.pickOrg));
+          if (!org) return;
+          if (await setContactOrganisation(rec, org)) renderProfile(rec);
+        })
+      );
+    };
+
+    input.addEventListener("input", draw);
+    input.addEventListener("focus", draw);
+    enableListNav(input, box, ".organisation-option");
+
+    input.addEventListener("keydown", e => {
+      if (e.key === "Escape") cancel();
+    });
+
+    line.querySelector("[data-pick-cancel]").addEventListener("click", cancel);
+
+    const clear = line.querySelector("[data-pick-clear]");
+    if (clear) clear.addEventListener("click", async () => {
+      if (await setContactOrganisation(rec, null)) renderProfile(rec);
+    });
+
+    input.focus();
+    draw();
+
+    if (!state.organisationsLoaded) loadOrganisationOptions().then(draw);
+  }
+
   /* AFFICHAGE DE LA FICHE */
 
   function renderProfile(rec) {
@@ -2171,6 +2341,13 @@
     rememberView({ view: "contact", id: rec.id });
 
     const c = contactData(rec);
+
+    const ov = state.orgOverride && state.orgOverride.get(rec.id);
+    if (ov) {
+      if (!ov.id) { c.orgRef = null; c.organisation = ""; c.orgUrl = ""; }
+      else if (c.orgRef !== ov.id) { c.orgRef = ov.id; c.organisation = ov.name; c.orgUrl = ""; }
+      else state.orgOverride.delete(rec.id);     // Grist a rattrapé : plus besoin de la valeur provisoire
+    }
 
     const activeClass =
       c.active === null ? "unknown" : (c.active ? "on" : "off");
@@ -2231,6 +2408,10 @@
                   ${EXTERNAL_ICON}
                 </a>`
               : ""}
+
+            <button class="org-edit-btn" type="button" data-edit-org
+              title="${c.orgRef || c.organisation ? "Changer l'organisation" : "Rattacher à une organisation"}"
+              aria-label="Modifier l'organisation">${EDIT_ICON}</button>
           </div>
 
           <div class="role">
@@ -3441,6 +3622,9 @@
 
     const container = $("organisationSelected");
     if (!container) return;
+
+    const pickInput = $("organisationSearch");
+    if (pickInput) pickInput.classList.toggle("chosen", !!org);
 
     if (!org) {
       container.innerHTML = "";
