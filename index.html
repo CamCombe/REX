@@ -329,6 +329,17 @@
     .cl-tag-x { cursor: pointer; opacity: .45; font-size: 15px; line-height: 1; transition: opacity var(--ease); }
     .cl-tag-x:hover { opacity: 1; }
     .cl-add { position: relative; }
+    /* Bouton « + » : le champ de saisie n'apparaît qu'au clic */
+    .cl-plus {
+      width: 24px; height: 24px; flex: 0 0 24px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1.5px solid var(--bleu-mid, #2563a8); border-radius: 50%;
+      background: transparent; color: var(--bleu-mid, #2563a8);
+      font-size: 16px; line-height: 1; padding: 0; cursor: pointer;
+      transition: background .15s, color .15s;
+    }
+    .cl-plus:hover, .cl-plus:focus-visible { background: var(--bleu-mid, #2563a8); color: #fff; outline: none; }
+    @media print { .cl-plus { display: none !important; } }
     .cl-inp {
       width: 100%; background: var(--surface-alt); border: 1.5px solid var(--border);
       border-radius: var(--r-sm); padding: 7px 10px;
@@ -1811,11 +1822,12 @@ function buildRef(containerId, record, widgetCol) {
   addDiv.appendChild(inp);
   addDiv.appendChild(drop);
   container.appendChild(addDiv);
-  container._addDiv = addDiv;
+  setupAdder(container, addDiv, inp, drop);
 
   renderRefTags(containerId);
 
-  inp.addEventListener('focus', () => refreshRefDrop(containerId, inp, drop));
+  inp.addEventListener('focus', () => { if (inp._skipOpen) { inp._skipOpen = false; return; } refreshRefDrop(containerId, inp, drop); });
+  inp.addEventListener('click', () => refreshRefDrop(containerId, inp, drop));
   inp.addEventListener('input', () => refreshRefDrop(containerId, inp, drop));
   inp.addEventListener('keydown', e => {
     if (e.key === 'Enter' && inp.value.trim()) {
@@ -1856,7 +1868,7 @@ function renderRefTags(containerId) {
   });
 
   // Chef de file : une seule valeur, le champ de saisie disparaît tant qu'elle est renseignée.
-  if (container._addDiv) container._addDiv.style.display = refKind(widgetCol) === 'Ref' && selected.length ? 'none' : '';
+  syncAdder(container);
 }
 
 function refreshRefDrop(containerId, inp, drop) {
@@ -1940,6 +1952,7 @@ async function pickRef(containerId, id, inp, drop) {
 
   inp.value = '';
   drop.classList.remove('show');
+  if (!single) { inp._skipOpen = true; inp.focus(); }   // le champ reste ouvert pour enchaîner
 
   const current = single ? [] : await freshRefIds(containerId);
   if (current === null) {
@@ -2100,6 +2113,80 @@ function encodeChoiceList(arr) {
   return ['L', ...arr];
 }
 
+/* ═══ Bouton « + » : ouvre le champ d'ajout ; il se referme quand on le quitte ═══ */
+const ADD_LABELS = {
+  ChefDeFile: 'Choisir le chef de file',
+  Consortium: 'Ajouter un membre du consortium',
+  ParticipantsSPIN: 'Ajouter un participant SPIN',
+  ParticipationEtat: 'Ajouter un participant (État)',
+  HorsSPIN: 'Ajouter un participant hors SPIN'
+};
+
+function setupAdder(container, addDiv, inp, drop) {
+  const label = ADD_LABELS[container.dataset.widgetCol] || 'Ajouter';
+  const plus = document.createElement('button');
+  plus.type = 'button';
+  plus.className = 'cl-plus no-print';
+  plus.textContent = '+';
+  plus.title = label;
+  plus.setAttribute('aria-label', label);
+
+  container._plus = plus;
+  container._addDiv = addDiv;
+  container._drop = drop;
+  container._inp = inp;
+  container._open = false;
+
+  plus.addEventListener('click', () => openAdder(container));
+
+  // Quitter le champ le referme (sauf si on clique dans la liste déroulante)
+  inp.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement === inp) return;
+      if (drop.matches(':hover')) return;
+      closeAdder(container);
+    }, 180);
+  });
+
+  syncAdder(container);
+}
+
+function openAdder(container) {
+  container._open = true;
+  syncAdder(container);
+  container._inp.focus();
+}
+
+function closeAdder(container) {
+  container._open = false;
+  if (container._drop) container._drop.classList.remove('show');
+  if (container._inp) container._inp.value = '';
+  syncAdder(container);
+}
+
+/* Affichage : « + » dans la ligne des bulles ; champ visible seulement une fois ouvert.
+   Chef de file (valeur unique) : rien à ajouter tant qu'une valeur est choisie. */
+function syncAdder(container) {
+  if (!container || !container._plus) return;
+
+  const col = container.dataset.widgetCol;
+  const selected = JSON.parse(container.dataset.selected || '[]');
+  const filledSingle = refKind(col) === 'Ref' && selected.length > 0;
+
+  const tagsDiv = document.getElementById(container.id + '_tags');
+  if (tagsDiv) tagsDiv.appendChild(container._plus);
+
+  if (filledSingle) {
+    container._open = false;
+    container._plus.style.display = 'none';
+    container._addDiv.style.display = 'none';
+    return;
+  }
+
+  container._plus.style.display = container._open ? 'none' : '';
+  container._addDiv.style.display = container._open ? '' : 'none';
+}
+
 function buildCL(containerId, mappedRecord, widgetColName) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -2134,9 +2221,11 @@ function buildCL(containerId, mappedRecord, widgetColName) {
   addDiv.appendChild(inp);
   addDiv.appendChild(drop);
   container.appendChild(addDiv);
+  setupAdder(container, addDiv, inp, drop);
 
   // Événements
-  inp.addEventListener('focus', () => refreshDrop(containerId, widgetColName, inp, drop));
+  inp.addEventListener('focus', () => { if (inp._skipOpen) { inp._skipOpen = false; return; } refreshDrop(containerId, widgetColName, inp, drop); });
+  inp.addEventListener('click', () => refreshDrop(containerId, widgetColName, inp, drop));
   inp.addEventListener('input', () => refreshDrop(containerId, widgetColName, inp, drop));
   inp.addEventListener('keydown', e => {
     if (e.key === 'Enter' && inp.value.trim()) {
@@ -2161,6 +2250,7 @@ function renderCLTags(containerId, selected) {
     tag.querySelector('.cl-tag-x').onclick = () => removeCLItem(containerId, val);
     tagsDiv.appendChild(tag);
   });
+  syncAdder(document.getElementById(containerId));
 }
 
 function refreshDrop(containerId, widgetColName, inp, drop) {
@@ -2237,6 +2327,8 @@ async function confirmAdd(containerId, widgetColName, value, inp, drop) {
 
   inp.value = '';
   drop.classList.remove('show');
+  inp._skipOpen = true;              // le champ reste ouvert pour enchaîner, sans rouvrir la liste par-dessus la suite
+  inp.focus();
   if (current.includes(value)) return;
 
   // 1) La fiche est mise à jour et enregistrée tout de suite : ce n'est plus bloqué par la liste officielle.
