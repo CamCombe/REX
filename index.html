@@ -1616,7 +1616,9 @@ var refLoadedAt = 0;
 var refLoading = null;
 const REF_COLUMNS = ['ChefDeFile', 'Consortium', 'ParticipantsSPIN', 'ParticipationEtat', 'HorsSPIN'];
 const LIST_CONTAINERS = { ChefDeFile: 'cl_chef', Consortium: 'cl_consortium', ParticipantsSPIN: 'cl_spin', ParticipationEtat: 'cl_etat', HorsSPIN: 'cl_horsspin' };
-const ORG_COLUMNS = ['ChefDeFile', 'Consortium'];   // seules colonnes dont les bulles mènent à une fiche Organisation
+const ORG_COLUMNS = ['ChefDeFile', 'Consortium'];   // bulles → fiche Organisation
+const CONTACT_COLUMNS = ['ParticipantsSPIN', 'ParticipationEtat', 'HorsSPIN'];   // bulles → fiche Contact
+const CONTACT_LINK_TEMPLATE = 'https://grist.numerique.gouv.fr/o/spin1/8HxoD7tQDgWb/Radar-Innovation-Transports/p/10#a1.s36.r{id}.c57';
 
 /* Colonne Référence → bulles liées à la table ; sinon liste de choix classique. */
 function buildListCol(record, widgetCol) {
@@ -1843,9 +1845,10 @@ function renderRefTags(containerId) {
     const tag = document.createElement('span');
     tag.className = 'cl-tag' + (name ? '' : ' missing');
 
-    const link = name && ORG_COLUMNS.includes(widgetCol) ? orgLink(id) : '';
+    const link = !name ? '' : ORG_COLUMNS.includes(widgetCol) ? orgLink(id)
+               : CONTACT_COLUMNS.includes(widgetCol) ? CONTACT_LINK_TEMPLATE.replace('{id}', String(id)) : '';
     tag.innerHTML = (link
-      ? `<a class="ref-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Ouvrir la fiche organisation">${esc(name)}</a>`
+      ? `<a class="ref-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer" title="Ouvrir la fiche">${esc(name)}</a>`
       : `<span>${esc(name || ('#' + id))}</span>`) + '<span class="cl-tag-x" title="Retirer">×</span>';
 
     tag.querySelector('.cl-tag-x').onclick = () => removeRef(containerId, id);
