@@ -1664,7 +1664,25 @@ function loadRefs(force) {
           .map((id, j) => ({ id, name: String(target[nameCol][j] == null ? '' : target[nameCol][j]).replace(/\s+/g, ' ').trim() }))
           .filter(r => r.name && r.name !== '-' && r.name !== '—');
 
-        next[widgetCol] = { kind: m[1], tableId: m[2], nameCol, rows, byId: new Map(rows.map(r => [r.id, r.name])) };
+        // La colonne affichée est-elle une formule (ex. Nom_complet) ? Alors on ne peut pas y écrire :
+        // la création passera par les colonnes de saisie (prénom / nom) de la table liée.
+        const tTable = tables.id[tables.tableId.indexOf(m[2])];
+        const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const targetCols = [];
+        cols.parentId.forEach((p, k) => {
+          if (p !== tTable) return;
+          const id = cols.colId[k];
+          if (!id || id === 'manualSort' || id.startsWith('gristHelper_')) return;
+          targetCols.push({ colId: id, label: cols.label ? cols.label[k] : id, isFormula: !!(cols.isFormula && cols.isFormula[k]) });
+        });
+        const nameInfo = targetCols.find(c => c.colId === nameCol);
+        const nameIsFormula = !!(nameInfo && nameInfo.isFormula);
+        const inputs = targetCols.filter(c => !c.isFormula);
+        const firstCol = (inputs.find(c => norm(c.label).includes('prenom') || norm(c.colId).includes('prenom')) || {}).colId || null;
+        const lastCol = (inputs.find(c => { const n = norm(c.label) || norm(c.colId); return n === 'nom'; }) ||
+                         inputs.find(c => { const n = norm(c.label) + ' ' + norm(c.colId); return n.includes('nom') && !/prenom|complet|organisation|entreprise|structure/.test(n); }) || {}).colId || null;
+
+        next[widgetCol] = { kind: m[1], tableId: m[2], nameCol, nameIsFormula, firstCol, lastCol, rows, byId: new Map(rows.map(r => [r.id, r.name])) };
       }
 
       refData = next;
@@ -1940,7 +1958,22 @@ async function createRef(containerId, name, inp, drop) {
   drop.classList.remove('show');
 
   try {
-    const res = await grist.getTable(d.tableId).create({ fields: { [d.nameCol]: name } });
+    // Colonne affichée = formule : on écrit dans les colonnes de saisie (prénom / nom).
+    let fields;
+    if (d.nameIsFormula) {
+      if (!d.firstCol && !d.lastCol) {
+        throw new Error("la colonne « " + d.nameCol + " » est une formule et aucune colonne Prénom / Nom n'a été trouvée dans la table « " + d.tableId + " »");
+      }
+      const parts = name.split(' ').filter(Boolean);
+      const first = parts.length > 1 ? parts[0] : '';
+      const last = parts.length > 1 ? parts.slice(1).join(' ') : parts[0];
+      fields = {};
+      if (d.firstCol && first) fields[d.firstCol] = first;
+      if (d.lastCol) fields[d.lastCol] = last; else if (d.firstCol) fields[d.firstCol] = name;
+    } else {
+      fields = { [d.nameCol]: name };
+    }
+    const res = await grist.getTable(d.tableId).create({ fields });
     const created = Array.isArray(res) ? res[0] : res;
     const id = created && created.id;
     if (!id) throw new Error('identifiant non reçu');
@@ -1950,6 +1983,7 @@ async function createRef(containerId, name, inp, drop) {
 
     pickRef(containerId, id, inp, drop);
     toast('« ' + name + ' » créé et ajouté', 'ok');
+    loadRefs(true).then(() => { buildPicker(); });
   } catch (e) {
     console.error('[REX] création impossible', e);
     toast('Création impossible : ' + (e && e.message ? e.message : e), 'err');
