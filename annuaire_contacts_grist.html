@@ -4331,6 +4331,42 @@
 
   });
 
+  /* OUVERTURE PAR LIEN : un lien d'ancrage (ex. depuis les bulles de participants d'une fiche projet)
+     place le curseur de Grist sur la ligne d'un contact ; la fiche correspondante s'ouvre. */
+  let cursorEvents = 0;
+
+  function handleCursorRow(id, tries) {
+    if (id == null || state.creating) return;
+
+    if (!state.mapped || !state.restoreDone || !state.contacts.length) {
+      if ((tries || 0) < 40) setTimeout(() => handleCursorRow(id, (tries || 0) + 1), 250);
+      return;
+    }
+
+    if (state.view === "contact" && state.selectedId === id) return;   // déjà affiché (ou posé par le widget lui-même)
+    if (!state.contacts.some(r => r.id === id)) return;
+
+    openContactFromOrg(id);
+  }
+
+  grist.onRecord(rec => {
+    if (!rec || rec.id == null) return;
+    cursorEvents++;
+
+    // Premier événement = curseur par défaut (première ligne) : ce n'est pas un lien, on garde la dernière fiche consultée.
+    if (cursorEvents === 1 && state.contacts.length && rec.id === state.contacts[0].id) return;
+    if (cursorEvents === 1 && !state.contacts.length) {
+      const id = rec.id;
+      setTimeout(() => {
+        if (state.contacts.length && state.contacts[0].id === id) return;
+        handleCursorRow(id, 0);
+      }, 600);
+      return;
+    }
+
+    handleCursorRow(rec.id, 0);
+  });
+
   renderBlank(
     "Chargement…",
     "En attente des données de Grist."
