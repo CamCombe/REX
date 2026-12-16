@@ -431,6 +431,7 @@
       min-height: 15px;
     }
 
+    .meta-foot[hidden] { display: none; }
     .meta-foot {
       display: flex;
       flex-wrap: wrap;
@@ -1484,7 +1485,8 @@
       active: toBool(r.active),
       comments: text(r.comments),
       created: fmtDate(r.createdAt),
-      updated: fmtDate(r.updatedAt)
+      updated: fmtDate(r.updatedAt),
+      updatedBy: text(r.updatedBy)
     };
   }
 
@@ -2370,6 +2372,49 @@
     if (!state.organisationsLoaded) loadOrganisationOptions().then(draw);
   }
 
+  /* « Modifiée le … à … par … » : le nom vient de la colonne « Modifié par » (formule user.Name) */
+  function modifiedText(date, by) {
+    if (!date && !by) return "";
+    return "Modifiée" + (date ? " le " + escapeHtml(date) : "") + (by ? " par " + escapeHtml(by) : "");
+  }
+
+  /* Si la colonne n'est pas associée dans les options du widget, on la lit directement dans la table */
+  let updatedByLoading = false;
+
+  async function refreshUpdatedBy() {
+
+    if (updatedByLoading) return;
+    updatedByLoading = true;
+
+    try {
+      const ref = await detectContactsRef();
+      if (!ref.tableId || !ref.updatedByCol) return;
+
+      const data = await grist.docApi.fetchTable(ref.tableId);
+      const col = data[ref.updatedByCol];
+      if (!col) return;
+
+      state.updatedByMap = new Map(data.id.map((id, i) => [id, text(col[i])]));
+
+      /* Met à jour le pied de la fiche affichée, sans la redessiner */
+      const rec = state.currentRecord;
+      const el = $("mainContent").querySelector("[data-modified]");
+
+      if (rec && el && state.view === "contact" && !state.creating) {
+        const c = contactData(rec);
+        el.innerHTML = modifiedText(c.updated, c.updatedBy || state.updatedByMap.get(rec.id) || "");
+
+        const foot = el.closest(".meta-foot");
+        if (foot) foot.hidden = !foot.textContent.trim();
+      }
+
+    } catch (err) {
+      console.error("Lecture de « Modifié par » :", err);
+    } finally {
+      updatedByLoading = false;
+    }
+  }
+
   /* AFFICHAGE DE LA FICHE */
 
   function renderProfile(rec) {
@@ -2490,16 +2535,12 @@
 
         </div>
 
-        ${c.created || c.updated
-          ? `<footer class="meta-foot">
-              ${c.created
-                ? `<span>Créée le ${escapeHtml(c.created)}</span>`
-                : ""}
-              ${c.updated
-                ? `<span>Modifiée le ${escapeHtml(c.updated)}</span>`
-                : ""}
-            </footer>`
-          : ""}
+        <footer class="meta-foot" ${c.created || c.updated || c.updatedBy ? "" : "hidden"}>
+          ${c.created
+            ? `<span>Créée le ${escapeHtml(c.created)}</span>`
+            : ""}
+          <span data-modified>${modifiedText(c.updated, c.updatedBy || (state.updatedByMap && state.updatedByMap.get(rec.id)) || "")}</span>
+        </footer>
 
       </article>`;
 
@@ -2616,7 +2657,8 @@
     roles.siret = find(/siret/);
     roles.comments = find(/comment|note|remarque/);
     roles.contacts = find(/^contacts?\b/);
-    roles.updated = find(/modifi|updated/);
+    roles.updatedBy = find(/(modifi\w*|updated)\s+(par|by)/);
+    roles.updated = find(/modifi|updated/, c => c !== roles.updatedBy);
     roles.created = find(/creation|cree|created/);
 
     /* Colonnes d'affichage fournies : identifiants exacts prioritaires */
@@ -2636,7 +2678,7 @@
   /* Colonne Référence de Contacts vers Organisation : détectée automatiquement
      (si elle n'est pas associée dans les options du widget) */
 
-  const contactsRef = { loaded: false, tableId: null, colId: null, mainCol: null };
+  const contactsRef = { loaded: false, tableId: null, colId: null, mainCol: null, updatedByCol: null };
 
   async function detectContactsRef() {
 
@@ -2670,11 +2712,16 @@
         if (!mapped.length || !mapped.every(m => ids.has(m))) continue;
 
         const refs = cols.filter(c => c.type === `Ref:${orgState.tableId}`);
-        if (!refs.length) continue;
+        const upd = cols.find(c => /(modifi\w*|updated)\s+(par|by)/.test(normKey(c.label + " " + c.colId)));
 
-        const pick = refs.find(c => /organisation/.test(normKey(c.label + " " + c.colId))) || refs[0];
+        if (!refs.length && !upd) continue;
 
         contactsRef.tableId = tables.tableId[t];
+        contactsRef.updatedByCol = upd ? upd.colId : null;
+
+        if (!refs.length) break;
+
+        const pick = refs.find(c => /organisation/.test(normKey(c.label + " " + c.colId))) || refs[0];
         contactsRef.colId = pick.colId;
 
         /* Colonne Oui/Non « Contact principal » : celle associée au widget, sinon détectée par son libellé */
@@ -3272,6 +3319,7 @@
     const createdTxt = disp(roles.created);
     const updatedTxt = disp(roles.updated);
     const idTxt = disp(roles.id);
+    const updatedByTxt = disp(roles.updatedBy);
 
     $("mainContent").innerHTML = `
       <article class="profile org ${editing ? "editing" : ""}">
@@ -3303,11 +3351,11 @@
           ${commentsHtml}
         </div>
 
-        ${idTxt || createdTxt || updatedTxt
+        ${idTxt || createdTxt || updatedTxt || updatedByTxt
           ? `<footer class="meta-foot">
               ${idTxt ? `<span>ID ${escapeHtml(idTxt)}</span>` : ""}
               ${createdTxt ? `<span>Créée le ${escapeHtml(createdTxt)}</span>` : ""}
-              ${updatedTxt ? `<span>Modifiée le ${escapeHtml(updatedTxt)}</span>` : ""}
+              ${updatedTxt || updatedByTxt ? `<span>${modifiedText(updatedTxt, updatedByTxt)}</span>` : ""}
             </footer>`
           : ""}
 
@@ -4510,6 +4558,14 @@
         type: "Any",
         optional: true,
         description: "Colonne Date ou Date+Heure"
+      },
+
+      {
+        name: "updatedBy",
+        title: "Modifié par",
+        type: "Any",
+        optional: true,
+        description: "Colonne texte (formule déclenchée à la modification : user.Name). Détectée automatiquement si elle s'appelle « … Modification par »"
       }
 
     ]
@@ -4542,6 +4598,8 @@
 
     state.mapped = true;
     state.contacts = records;
+
+    refreshUpdatedBy();
 
     /* Premier chargement : on rouvre la dernière fiche consultée */
     if (!state.restoreStarted) {
