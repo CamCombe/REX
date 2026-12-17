@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap">
 <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
 <style>
-:root{--ink:#1d2433;--mute:#6b7385;--line:#d9dde6;--bg:#fff;--grid:#e1e4ea;--card:#fff}
+:root{--ink:#1d2433;--mute:#6b7385;--line:#d9dde6;--bg:#fff;--grid:#e1e4ea;--card:#fff;--mh:30px}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{font:13px/1.35 'Public Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
@@ -18,15 +18,23 @@ header{padding:10px 14px 8px;background:var(--card);border-bottom:1px solid var(
 .tabs button[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 .filters{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
 .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.grp.sep{padding-left:14px;border-left:1px solid var(--line)}
+.glab{font-size:11px;font-weight:700;color:var(--mute);margin-right:2px}
 .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:2px 9px 2px 5px;font:12px 'Public Sans',sans-serif;color:var(--ink);cursor:pointer}
+.chip.np{padding:2px 9px}
 .chip i{width:12px;height:12px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.2)}
 .chip.off{opacity:.4;text-decoration:line-through}
 .chip.dir{font-weight:700}
 main{flex:1;min-height:0;overflow:auto;padding:16px 16px 12px;background:#fff}
 .mx{display:grid;gap:0;position:relative;min-width:780px;padding:0 16px 16px 0;background:#fff}
-.hd{font-weight:700;font-size:12px;padding:10px 4px 12px;text-align:center;display:flex;align-items:center;justify-content:center}
-.carto .hd,.carto .corner{position:sticky;top:0;z-index:5;background:#fff}
+.mx.carto{min-width:1150px}
+.hd{font-weight:700;font-size:11.5px;padding:8px 6px 10px;text-align:center;display:flex;align-items:center;justify-content:center}
+.mhd{height:var(--mh);font-weight:700;font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;display:flex;align-items:center;justify-content:center;background:#f1f3f7;border-bottom:1px solid var(--line);color:var(--ink)}
+.carto .mhd,.carto .corner{position:sticky;top:0;z-index:5}
+.carto .corner{background:#fff}
+.carto .hd{position:sticky;top:var(--mh);z-index:5;background:#fff}
 .carto .hd,.carto .corner,.simple .hd,.simple .corner{border-bottom:2px solid var(--ink)}
+.gs{border-left:2px solid #9aa3b5}
 .fit{display:flex;flex-direction:column;overflow:hidden}
 .fit .mx{flex:1;min-height:0;min-width:0}
 .fit .cell{overflow:hidden}
@@ -35,6 +43,7 @@ main{flex:1;min-height:0;overflow:auto;padding:16px 16px 12px;background:#fff}
 .strat .ytitle{border-right:2px solid var(--ink)}
 .rh{font-weight:700;font-size:12px;padding:6px 16px 6px 4px;display:flex;align-items:center;justify-content:flex-end;text-align:right;border-right:2px solid var(--ink)}
 .cell{background:#fff;padding:12px 14px;min-width:0;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid)}
+.cell.gs{border-left:2px solid #9aa3b5}
 .cell.t0{border-top:1px solid var(--grid)}
 .strat .cell.ax{border-bottom:2px solid var(--ink)}
 .ytitle,.xtitle{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mute);font-weight:700}
@@ -91,8 +100,15 @@ aside .x{position:absolute;top:10px;right:10px;border:0;background:var(--bg);bor
 <script>
 /* ===== Paramètres à ajuster ===== */
 const CFG = {
-  // Ordre des colonnes de la matrice (comparaison insensible à la casse/accents non gérés : écrire comme dans Grist)
-  categories: ['Infrastructure','Services','Numérique','Personnes','Gouvernance','Régulation'],  // ordre des colonnes (comparaison sans accents ni casse)
+  // Colonnes de la matrice : méta-niveau puis catégories, dans l'ordre d'affichage.
+  // Rapprochement avec Grist sans accents ni casse, sur le début du libellé
+  // (« Applications et algorithmes » dans Grist trouve « Applications et algorithmes (dont IA) »).
+  // Une catégorie Grist absente de cette liste est ajoutée à droite, sous « Autres ».
+  colonnes: [
+    {meta:'Physique',    cats:['Infrastructure et ouvrages','Matériels de transport','Offre et service de mobilité']},
+    {meta:'Numérique',   cats:['Socle technique','Données','Applications et algorithmes (dont IA)']},
+    {meta:'Gouvernance', cats:['Compétences et métiers','Rôles, organisations et coordination','Politiques, règlementations et normes']}
+  ],
   // Axe horizontal de la vue stratégique (du moins au plus mature)
   maturites: ['Exploratoire','En conception','En expérimentation','Validée sur le terrain','Prête à déployer','Déployable immédiatement'],
   // Axe vertical : du moins au plus critique. Vide = tri automatique (chiffre en préfixe, sinon alphabétique)
@@ -103,10 +119,15 @@ const CFG = {
   maturiteInversee: true, // vue stratégique : le plus mature (prêt à déployer) au plus près du zéro
   synonymes: {ia:['intelligence artificielle']}, // recherche : un mot ↔ expressions équivalentes
   zeroEnBas: false, // true : objectif n°1 en bas (origine en bas à gauche) ; false : n°1 en haut
-  // Nuances par direction (de la plus foncée à la plus claire)
+  // Ordre d'affichage des valeurs de portée (les autres valeurs trouvées dans Grist suivent)
+  portees: ['Interne','Externe'],
+  // Nuances par direction (de la plus foncée à la plus claire). L'ordre ici = ordre des filtres.
+  // Une direction est reconnue si son code apparaît comme mot dans la colonne Direction.
   palettes: {
     DMR:  ['#7fb0e6','#9cc3ee','#b7d5f4','#cfe4f8','#e3f0fc'],
     DTFFP:['#f2cf2e','#f7dc5c','#fae686','#fcf0ae','#fef8d4'],
+    SPIN: ['#f39a4a','#f6b06f','#f8c494','#fbd8b8','#fdeadb'],
+    G6:   ['#e5625c','#ec8580','#f2a6a2','#f7c6c3','#fbe3e1'],
     AUTRE:['#b9bfc9','#cbd0d8','#dadee4','#e6e9ed','#f0f2f5']
   }
 };
@@ -119,10 +140,12 @@ const FIELDS = [
   {name:'maturite',title:'Maturité de l\'innovation',type:'Any'},
   {name:'criticite',title:'Caractère critique pour la DGITM',type:'Any'},
   {name:'cout',title:'Coût',type:'Any'},
+  {name:'portee',title:'Portée (interne / externe)',type:'Any',optional:true},
   {name:'tags',title:'Tags',type:'Any',optional:true}
 ];
+const NA='Non renseignée';
 
-let ITEMS=[], view='matrice', hidden=new Set(), SEL=null, Q='';
+let ITEMS=[], view='matrice', hidden=new Set(), hiddenP=new Set(), SEL=null, Q='';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const toList=v=>Array.isArray(v)?v.filter(x=>x!=='L'&&x!==''&&x!=null).map(String):(v==null||v===''?[]:[String(v)]);
@@ -137,21 +160,26 @@ function levels(vals,pref){
   [...new Set(vals)].sort(cmp).forEach(v=>{const n=norm(v);if(n&&!map.has(n))map.set(n,lab(v))});
   return [...map].map(([n,l])=>({n,l}));
 }
-function fg(hex){const n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;return (0.299*r+0.587*g+0.114*b)>150?'#10151f':'#fff'}
-function dirKey(d){const u=d.toUpperCase();return u.includes('DTFFP')?'DTFFP':u.includes('DMR')?'DMR':(u.trim()||'AUTRE')}
+const DIRS=Object.keys(CFG.palettes).filter(k=>k!=='AUTRE');
+function dirKey(d){
+  const u=' '+String(d).toUpperCase().replace(/[^A-Z0-9]+/g,' ')+' ';
+  return DIRS.find(k=>u.includes(' '+k+' '))||(String(d).trim()||'AUTRE');
+}
 
 const nk=v=>String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-let ROWS=[],COLS=[];
+let ROWS=[],COLS=[],META=[],GS=new Set(),PORTEES=[];
 const shade=(hex,f)=>{const n=parseInt(hex.slice(1),16);return '#'+[n>>16,n>>8&255,n&255].map(x=>Math.round(x*f).toString(16).padStart(2,'0')).join('')};
 function build(rows){
   const items=rows.map(([r,raw])=>({
     id:r.id,name:first(r.innovation)||'(sans nom)',dir:first(r.direction),sd:first(r.sousDirection),
-    obj:toList(r.objectif),cat:toList(r.categorie),mat:first(r.maturite),crit:first(r.criticite),cout:first(r.cout),tags:toList(r.tags),
+    obj:toList(r.objectif),cat:toList(r.categorie),mat:first(r.maturite),crit:first(r.criticite),cout:first(r.cout),
+    portee:toList(r.portee).map(lab),tags:toList(r.tags),
     hay:' '+nk(Object.entries(raw).filter(([k])=>k!=='id').map(([,v])=>Array.isArray(v)?v.filter(x=>x!=='L').join(' '):v).join(' ')+' '+toList(r.tags).join(' ')).replace(/[^a-z0-9]+/g,' ')+' '
   }));
   ROWS=[...new Set(items.flatMap(i=>i.obj))].sort(cmp);
   if(CFG.zeroEnBas)ROWS.reverse();
-  COLS=CFG.categories.slice();
+  COLS=CFG.colonnes.flatMap(g=>g.cats);
+  const base=COLS.length;
   const colOf=c=>{let k=COLS.findIndex(x=>nk(c).startsWith(nk(x))||nk(x).startsWith(nk(c)));if(k<0){COLS.push(lab(c));k=COLS.length-1}return k};
   const groups={};
   items.forEach(i=>{i.dk=dirKey(i.dir);(groups[i.dk]??=new Set()).add(i.sd)});
@@ -163,7 +191,18 @@ function build(rows){
     i.size=c>=0?c:Math.min(4,Math.max(0,(numKey(i.cout)||3)-1));
     const rr=[...new Set(i.obj.map(o=>ROWS.indexOf(o)))].sort((a,b)=>a-b),cc=[...new Set(i.cat.map(colOf))].sort((a,b)=>a-b);
     i.pl=rr.flatMap(r=>cc.map(c=>[r,c]));
+    i.pk=i.portee.length?i.portee.map(nk):[nk(NA)];
   });
+  // Méta-niveaux des colonnes
+  META=CFG.colonnes.map(g=>({meta:g.meta,n:g.cats.length}));
+  if(COLS.length>base)META.push({meta:'Autres',n:COLS.length-base});
+  GS=new Set();let k=0;META.forEach(g=>{if(k)GS.add(k);k+=g.n});
+  // Valeurs de portée présentes
+  const pm=new Map();CFG.portees.forEach(p=>pm.set(nk(p),p));
+  items.flatMap(i=>i.portee).sort((a,b)=>a.localeCompare(b,'fr')).forEach(p=>{if(!pm.has(nk(p)))pm.set(nk(p),p)});
+  const used=new Set(items.flatMap(i=>i.pk));
+  PORTEES=[...pm].filter(([n])=>used.has(n)).map(([n,l])=>({n,l}));
+  if(used.has(nk(NA)))PORTEES.push({n:nk(NA),l:NA});
   // ordre commun à toutes les cases : les innovations présentes à plusieurs endroits d'abord (elles restent ainsi à peu près alignées)
   items.slice().sort((a,b)=>b.pl.length-a.pl.length||(a.pl[0]?.[0]??0)-(b.pl[0]?.[0]??0)||(a.pl[0]?.[1]??0)-(b.pl[0]?.[1]??0)||a.name.localeCompare(b.name,'fr')).forEach((i,k)=>i.ord=k);
   return {items,groups};
@@ -172,18 +211,25 @@ function build(rows){
 /* ===== Filtres + légende ===== */
 let GROUPS={};
 function renderFilters(){
-  const order=Object.keys(GROUPS).sort((a,b)=>a==='DMR'?-1:b==='DMR'?1:a==='DTFFP'?-1:b==='DTFFP'?1:a.localeCompare(b));
-  $('#filters').innerHTML=order.map(dk=>{
+  const rank=k=>{const i=DIRS.indexOf(k);return i<0?DIRS.length:i};
+  const order=Object.keys(GROUPS).sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b,'fr'));
+  let h=order.map(dk=>{
     const sds=[...GROUPS[dk]].sort((a,b)=>a.localeCompare(b,'fr'));
     const pal=CFG.palettes[dk]||CFG.palettes.AUTRE;
     const off=sds.every(s=>hidden.has(dk+'|'+s));
-    return `<div class="grp"><button class="chip dir ${off?'off':''}" data-dir="${esc(dk)}"><i style="background:${pal[2]}"></i>${esc(dk)}</button>`+
-      sds.map((s,i)=>`<button class="chip ${hidden.has(dk+'|'+s)?'off':''}" data-k="${esc(dk+'|'+s)}"><i style="background:${pal[i%pal.length]}"></i>${esc(s||'—')}</button>`).join('')+`</div>`;
+    const solo=sds.length===1&&!sds[0];
+    return `<div class="grp"><button class="chip dir ${off?'off':''}" data-dir="${esc(dk)}"><i style="background:${pal[solo?0:2]}"></i>${esc(dk)}</button>`+
+      (solo?'':sds.map((s,i)=>`<button class="chip ${hidden.has(dk+'|'+s)?'off':''}" data-k="${esc(dk+'|'+s)}"><i style="background:${pal[i%pal.length]}"></i>${esc(s||'—')}</button>`).join(''))+`</div>`;
   }).join('');
+  if(PORTEES.length&&!(PORTEES.length===1&&PORTEES[0].l===NA)){
+    h+=`<div class="grp sep"><span class="glab">Portée :</span>`+PORTEES.map(p=>`<button class="chip np ${hiddenP.has(p.n)?'off':''}" data-p="${esc(p.n)}">${esc(p.l)}</button>`).join('')+`</div>`;
+  }
+  $('#filters').innerHTML=h;
 }
 $('#filters').addEventListener('click',e=>{
   const b=e.target.closest('.chip');if(!b)return;
-  if(b.dataset.k){hidden.has(b.dataset.k)?hidden.delete(b.dataset.k):hidden.add(b.dataset.k)}
+  if(b.dataset.p!=null){hiddenP.has(b.dataset.p)?hiddenP.delete(b.dataset.p):hiddenP.add(b.dataset.p)}
+  else if(b.dataset.k){hidden.has(b.dataset.k)?hidden.delete(b.dataset.k):hidden.add(b.dataset.k)}
   else{const dk=b.dataset.dir,ks=[...GROUPS[dk]].map(s=>dk+'|'+s),all=ks.every(k=>hidden.has(k));ks.forEach(k=>all?hidden.delete(k):hidden.add(k))}
   renderFilters();render();
 });
@@ -192,20 +238,23 @@ $('#filters').addEventListener('click',e=>{
 const tok=v=>nk(v).replace(/[^a-z0-9]+/g,' ').trim();
 // un mot cherché doit correspondre au DÉBUT d'un mot ; les mots de 3 lettres ou moins doivent être un mot entier (« ia » ne trouve plus « fiabilité »)
 const hit=(h,t)=>[t,...(CFG.synonymes[t]||[]).map(tok)].some(f=>f.length<=3?h.includes(' '+f+' '):h.includes(' '+f));
-const vis=()=>ITEMS.filter(i=>!hidden.has(i.key)&&(!Q||Q.split(' ').every(t=>hit(i.hay,t))));
+// Portée : une innovation reste visible si au moins une de ses portées est active (« Interne + Externe » reste visible si l'une des deux l'est)
+const vis=()=>ITEMS.filter(i=>!hidden.has(i.key)&&i.pk.some(p=>!hiddenP.has(p))&&(!Q||Q.split(' ').every(t=>hit(i.hay,t))));
 const cls=i=>SEL==null?'':(String(i.id)===SEL?' sel':' dim');
 const tipAttr=i=>`data-id="${i.id}"`;
 
 function matrix(simple){
   const items=vis(),R=ROWS.length,C=COLS.length;
   if(!R||!C)return '<div class="empty">Aucune donnée à afficher.</div>';
-  let h=`<div class="mx ${simple?'simple':'carto'}" style="grid-template-columns:150px repeat(${C},minmax(0,1fr));${simple?`grid-template-rows:auto repeat(${R},minmax(0,1fr))`:''}"><div class="corner"></div>`;
-  COLS.forEach(c=>h+=`<div class="hd">${esc(c)}</div>`);
+  let h=`<div class="mx ${simple?'simple':'carto'}" style="grid-template-columns:150px repeat(${C},minmax(0,1fr));${simple?`grid-template-rows:auto auto repeat(${R},minmax(0,1fr))`:''}"><div class="corner" style="grid-row:span 2"></div>`;
+  let k=0;
+  META.forEach(g=>{h+=`<div class="mhd${GS.has(k)?' gs':''}" style="grid-column:span ${g.n}">${esc(g.meta)}</div>`;k+=g.n});
+  COLS.forEach((c,k)=>h+=`<div class="hd${GS.has(k)?' gs':''}">${esc(c)}</div>`);
   ROWS.forEach((o,r)=>{
     h+=`<div class="rh">${esc(o)}</div>`;
     COLS.forEach((_,c)=>{
       const here=items.filter(i=>i.pl.some(p=>p[0]===r&&p[1]===c)).sort((a,b)=>a.ord-b.ord);
-      h+=`<div class="cell" data-r="${r}" data-c="${c}"><div class="col">`+here.map(i=>simple
+      h+=`<div class="cell${GS.has(c)?' gs':''}" data-r="${r}" data-c="${c}"><div class="col">`+here.map(i=>simple
         ?`<button class="dot${cls(i)}" ${tipAttr(i)} style="background:${i.color}" aria-label="${esc(i.name)}"></button>`
         :`<button class="card${cls(i)}" ${tipAttr(i)} style="background:${i.color}"><b>${esc(i.name)}</b><span>${esc(i.sd||i.dk)}</span></button>`
       ).join('')+`</div></div>`;
@@ -323,7 +372,7 @@ document.addEventListener('mousemove',e=>{
   const t=e.target.closest('[data-id]');
   if(!t){tip.style.display='none';return}
   const i=byId(t.dataset.id);if(!i)return;
-  tip.innerHTML=`<b>${esc(i.name)}</b><small>${esc(i.dk)}${i.sd?' · '+esc(i.sd):''}</small>`+(view==='strat'?`<small>Maturité de l'innovation : ${esc(lab(i.mat))||'—'}</small><small>Criticité : ${esc(lab(i.crit))||'—'}</small><small>${esc(lab(i.cout))}</small>`:'');
+  tip.innerHTML=`<b>${esc(i.name)}</b><small>${esc(i.dk)}${i.sd?' · '+esc(i.sd):''}</small>`+(i.portee.length?`<small>Portée : ${esc(i.portee.join(', '))}</small>`:'')+(view==='strat'?`<small>Maturité de l'innovation : ${esc(lab(i.mat))||'—'}</small><small>Criticité : ${esc(lab(i.crit))||'—'}</small><small>${esc(lab(i.cout))}</small>`:'');
   tip.style.display='block';
   tip.style.left=Math.min(e.clientX+14,innerWidth-270)+'px';tip.style.top=(e.clientY+14)+'px';
 });
@@ -339,7 +388,7 @@ function open(i){
   const L=n=>FIELDS.find(f=>f.name===n).title;
   const row=(n,v)=>`<dt>${esc(L(n))}</dt><dd>${esc(Array.isArray(v)?v.join(', '):v)||'—'}</dd>`;
   $('#panel').innerHTML=`<div class="bar" style="background:${i.color}"></div><button class="x" aria-label="Fermer">×</button><div class="in"><h2>${esc(i.name)}</h2><dl>`+
-    row('direction',i.dir)+row('sousDirection',i.sd)+row('objectif',i.obj)+row('categorie',i.cat)+row('maturite',lab(i.mat))+row('criticite',lab(i.crit))+row('cout',lab(i.cout))+row('tags',i.tags)+'</dl></div>';
+    row('direction',i.dir)+row('sousDirection',i.sd)+row('portee',i.portee)+row('objectif',i.obj)+row('categorie',i.cat)+row('maturite',lab(i.mat))+row('criticite',lab(i.crit))+row('cout',lab(i.cout))+row('tags',i.tags)+'</dl></div>';
   $('#panel').classList.add('open');
   try{grist.setCursorPos({rowId:i.id})}catch(_){}
 }
