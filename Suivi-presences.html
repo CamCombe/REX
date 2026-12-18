@@ -26,6 +26,11 @@
   }
   #app { display: flex; flex-direction: column; height: 100%; }
 
+  /* Titre */
+  .app-title {
+    margin: 0; padding: 12px 12px 4px; font-size: 18px; font-weight: 700; letter-spacing: -.01em;
+  }
+
   /* Barre d'outils */
   .toolbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
@@ -175,6 +180,8 @@
 <div id="app">
   <div id="demo-banner" class="demo-banner" hidden>Mode démo : données fictives, rien n'est enregistré. Dans Grist, le widget lit et écrit dans vos tables.</div>
 
+  <h1 id="app-title" class="app-title" hidden></h1>
+
   <div class="toolbar">
     <div class="group">
       <button class="icon" id="prev" title="Période précédente">‹</button>
@@ -250,6 +257,7 @@
    * de la colonne Statut (type Choix) dans Grist.
    * ============================================================ */
   const CONFIG = {
+    title:              'Suivi de présences SPIN', // titre affiché en haut du widget ('' pour le masquer)
     tablePeople:        'Equipe',    // table des personnes
     colPeopleDisplay:   'Personne',  // libellé affiché, ex. "Camille Martin (BA)"
     colPeopleTeam:      'Equipe',    // facultatif : équipe (1er critère de tri)
@@ -967,6 +975,12 @@
   }
 
   function init() {
+    if (CONFIG.title) {
+      const t = $('#app-title');
+      t.textContent = CONFIG.title;
+      t.hidden = false;
+      document.title = CONFIG.title;
+    }
     try { const v = localStorage.getItem(LS_ME); if (v) state.me = Number(v); } catch (e) { /* ignore */ }
     renderPalette();
     bindControls();
