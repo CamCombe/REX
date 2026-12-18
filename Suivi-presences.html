@@ -613,7 +613,14 @@
       const [ppl, pres] = await Promise.all([grist.docApi.fetchTable(tPeople), grist.docApi.fetchTable(tPres)]);
       const kp = Object.keys(ppl), kr = Object.keys(pres);
 
-      const cDisplay = pickKey(kp, CONFIG.colPeopleDisplay) || pickKey(kp, 'Nom');
+      // Colonne d'affichage : celle du CONFIG, sinon une colonne dont les valeurs ressemblent à "Prénom Nom (XXX)", sinon Nom
+      const looksLikeLabel = k => {
+        const vals = (ppl[k] || []).filter(v => typeof v === 'string' && v.trim());
+        return vals.length > 0 && vals.filter(v => /\S\s*\([^)]+\)\s*$/.test(v)).length / vals.length >= 0.6;
+      };
+      const cDisplay = pickKey(kp, CONFIG.colPeopleDisplay)
+        || listCols(ppl).find(looksLikeLabel)
+        || pickKey(kp, 'Nom');
       if (!cDisplay) throw new SetupError('Colonne "' + CONFIG.colPeopleDisplay + '" introuvable dans la table ' + tPeople + '.',
         'Colonnes présentes : <code>' + listCols(ppl).map(esc).join('</code>, <code>') + '</code>');
       const cPerson = pickKey(kr, CONFIG.colPerson), cDate = pickKey(kr, CONFIG.colDate), cStatus = pickKey(kr, CONFIG.colStatus);
@@ -623,7 +630,7 @@
       resolved.colPerson = cPerson; resolved.colDate = cDate; resolved.colStatus = cStatus;
 
       const col = name => { const k = pickKey(kp, name); return k ? ppl[k] : null; };
-      const labels = ppl[cDisplay], teams = col(CONFIG.colPeopleTeam), lasts = col(CONFIG.colPeopleLastName),
+      const labels = ppl[cDisplay], teams = col(CONFIG.colPeopleTeam) || col('Bureau') || col('Service'), lasts = col(CONFIG.colPeopleLastName),
         firsts = col(CONFIG.colPeopleFirstName), emails = col(CONFIG.colPeopleEmail), active = col(CONFIG.colPeopleActive);
       const txt = v => (v == null ? '' : Array.isArray(v) ? String(v[1] ?? '') : String(v)).trim();
 
