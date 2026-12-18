@@ -80,6 +80,16 @@
     position: sticky; top: 0; z-index: 2; background: #fff;
     font-weight: 500; color: var(--muted); padding: 4px 2px; text-align: center;
   }
+  /* Ligne des mois au-dessus des jours */
+  thead tr.month-row th:not(.name-col) { height: 26px; padding: 0; text-align: left; background: #f3f4f6; border-bottom: 1px solid var(--line-strong); }
+  thead th.name-col { padding: 4px 10px; }
+  thead tr.month-row th.month-head { border-left: 2px solid #9ca3af; }
+  thead tr.month-row .mlabel {
+    position: sticky; left: var(--namew, 160px); display: inline-block; padding: 4px 10px;
+    font-size: 12px; font-weight: 700; color: var(--fg); white-space: nowrap;
+  }
+  thead tr.day-row th { top: 26px; }
+  th.day.mstart, td.cell.mstart { border-left: 2px solid #9ca3af !important; }
   thead th .dow { font-size: 11px; text-transform: capitalize; }
   thead th .dom { font-size: 14px; color: var(--fg); font-weight: 600; }
   th.name-col {
@@ -134,10 +144,11 @@
     border-radius: 999px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px;
   }
   tr.team-row th {
-    position: sticky; left: 0; background: #eef0f3; text-align: left;
-    padding: 3px 10px; font-size: 11px; font-weight: 700; color: #4b5563;
+    background: #eef0f3; text-align: left;
+    padding: 3px 0; font-size: 11px; font-weight: 700; color: #4b5563;
     text-transform: uppercase; letter-spacing: .05em;
   }
+  tr.team-row th span { position: sticky; left: 0; padding: 0 10px; }
   tfoot th, tfoot td {
     position: sticky; bottom: 0; background: var(--soft); z-index: 1;
     font-size: 12px; color: var(--muted); text-align: center; padding: 3px 2px;
@@ -318,6 +329,8 @@
     people: [],              // [{id, name, email}]
     records: new Map(),      // "personId|AAAA-MM-JJ" -> {id, am, pm}  (am === pm : journée entière)
     view: CONFIG.defaultView,      // vue au chargement
+    mr: null,                      // vue Mois : plage chargée {from, to (exclu)}
+    scrollTarget: (n => new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1)))(todayUTC()), // mois à amener à gauche
     anchor: todayUTC(),
     weekends: false,
     brush: CONFIG.statuses[0].value,
@@ -369,12 +382,25 @@
   }
   function holidayName(d) { return CONFIG.showFrenchHolidays ? holidays(d.getUTCFullYear())[ymd(d)] : undefined; }
 
+  const monthStart = d => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+  const addMonths = (d, n) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
+  const monthKey = d => ymd(d).slice(0, 7);
+
+  // Vue Mois = frise continue : plusieurs mois chargés, élargie automatiquement au défilement
+  function ensureMonthRange(target) {
+    const m = monthStart(target);
+    if (!state.mr) state.mr = { from: addMonths(m, -1), to: addMonths(m, 4) };
+    if (m < state.mr.from) state.mr.from = m;
+    if (addMonths(m, 1) >= state.mr.to) state.mr.to = addMonths(m, 2);
+  }
+
   function visibleRange() {
     const a = state.anchor;
     let start, n;
     if (state.view === 'month') {
-      start = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1));
-      n = Math.round((new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1)) - start) / DAY);
+      ensureMonthRange(a);
+      start = state.mr.from;
+      n = Math.round((state.mr.to - start) / DAY);
     } else {
       start = startOfWeek(a);
       n = state.view === 'week' ? 7 : 14;
@@ -389,14 +415,71 @@
   }
 
   function periodLabel(r) {
-    if (state.view === 'month') {
-      const m = MOIS_LONG[r.start.getUTCMonth()];
-      return m.charAt(0).toUpperCase() + m.slice(1) + ' ' + r.start.getUTCFullYear();
-    }
+    if (state.view === 'month') return monthName(state.anchor);
     const first = r.days[0] || r.start, last = r.days[r.days.length - 1] || r.end;
     const w1 = isoWeek(r.start), w2 = isoWeek(r.end);
     const sem = w1 === w2 ? 'Semaine ' + w1 : 'Semaines ' + w1 + '–' + w2;
     return sem + ' · ' + fmtShort(first, first.getUTCFullYear() !== last.getUTCFullYear()) + ' – ' + fmtShort(last, true);
+  }
+
+  function monthName(d) {
+    const m = MOIS_LONG[d.getUTCMonth()];
+    return m.charAt(0).toUpperCase() + m.slice(1) + ' ' + d.getUTCFullYear();
+  }
+
+  /* ---------- Défilement horizontal (vue Mois) ---------- */
+  const wrapEl = () => $('#grid-wrap');
+  function nameColWidth() {
+    const th = document.querySelector('#grid thead th.name-col');
+    return th ? th.offsetWidth : 0;
+  }
+  function scrollToMonth(d) {
+    const th = document.querySelector('#grid th.day[data-date^="' + monthKey(d) + '"]');
+    if (th) wrapEl().scrollLeft = th.offsetLeft - nameColWidth();
+  }
+  // Met à jour le libellé et l'ancre d'après le premier jour visible à gauche
+  function updateFromScroll() {
+    if (state.view !== 'month') return;
+    const x = wrapEl().scrollLeft + nameColWidth() + 2;
+    let found = null;
+    for (const th of document.querySelectorAll('#grid th.day')) {
+      if (th.offsetLeft <= x) found = th; else break;
+    }
+    if (!found) return;
+    state.anchor = parseYmd(found.dataset.date);
+    $('#period-label').textContent = monthName(state.anchor);
+  }
+  let extending = false;
+  function onGridScroll() {
+    if (state.view !== 'month' || extending || !state.ready) return;
+    const w = wrapEl();
+    if (w.scrollLeft + w.clientWidth > w.scrollWidth - 400) {
+      extending = true;
+      state.mr.to = addMonths(state.mr.to, 1);
+      render();
+      extending = false;
+    } else if (w.scrollLeft < 150) {
+      extending = true;
+      const before = w.scrollWidth, left = w.scrollLeft;
+      state.mr.from = addMonths(state.mr.from, -1);
+      render();
+      w.scrollLeft = left + (w.scrollWidth - before);
+      extending = false;
+    }
+    updateFromScroll();
+  }
+  function bindScrolling() {
+    const w = wrapEl();
+    let raf = 0;
+    w.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; onGridScroll(); }); });
+    // Molette verticale -> défilement horizontal quand il n'y a rien à faire défiler verticalement
+    w.addEventListener('wheel', e => {
+      if (state.view !== 'month' || e.shiftKey) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (w.scrollHeight > w.clientHeight + 1) return;
+      w.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
   }
 
   /* ---------- Rendu ---------- */
@@ -483,10 +566,19 @@
       if (d.getUTCDay() === 1) cls.push('monday');
       return { d, k, hn, cls: cls.join(' ') };
     });
+    // début de mois (première colonne affichée de chaque mois, sauf la toute première)
+    dayMeta.forEach((m, i) => { if (i > 0 && monthKey(m.d) !== monthKey(dayMeta[i - 1].d)) m.cls += ' mstart'; });
 
-    let h = '<thead><tr><th class="name-col">Personne</th>';
+    let h = '<thead><tr class="month-row"><th class="name-col" rowspan="2">Personne</th>';
+    for (let i = 0; i < dayMeta.length;) {
+      let j = i;
+      while (j < dayMeta.length && monthKey(dayMeta[j].d) === monthKey(dayMeta[i].d)) j++;
+      h += '<th class="' + (i > 0 ? 'month-head' : '') + '" colspan="' + (j - i) + '"><span class="mlabel">' + esc(monthName(dayMeta[i].d)) + '</span></th>';
+      i = j;
+    }
+    h += '</tr><tr class="day-row">';
     for (const m of dayMeta) {
-      h += '<th class="day ' + m.cls + '" title="' + esc(m.hn || '') + '"><div class="dow">' + JOURS[m.d.getUTCDay()] +
+      h += '<th class="day ' + m.cls + '" data-date="' + m.k + '" title="' + esc(m.hn || '') + '"><div class="dow">' + JOURS[m.d.getUTCDay()] +
         '</div><div class="dom">' + m.d.getUTCDate() + '</div></th>';
     }
     h += '</tr></thead><tbody>';
@@ -495,7 +587,7 @@
     for (const p of orderedPeople()) {
       if (CONFIG.showTeamHeaders && p.team !== lastTeam) {
         lastTeam = p.team;
-        h += '<tr class="team-row"><th colspan="' + (dayMeta.length + 1) + '">' + esc(p.team || 'Sans équipe') + '</th></tr>';
+        h += '<tr class="team-row"><th colspan="' + (dayMeta.length + 1) + '"><span>' + esc(p.team || 'Sans équipe') + '</span></th></tr>';
       }
       const isMe = p.id === state.me;
       const locked = CONFIG.lockToMe && state.me != null && !isMe;
@@ -533,6 +625,11 @@
     }
     h += '</tfoot>';
     $('#grid').innerHTML = h;
+    document.documentElement.style.setProperty('--namew', nameColWidth() + 'px');
+    if (state.view === 'month') {
+      if (state.scrollTarget) { scrollToMonth(state.scrollTarget); state.scrollTarget = null; }
+      updateFromScroll();
+    }
   }
 
   function renderPalette() {
@@ -837,7 +934,8 @@
     const scope = $('#ics-scope').value, range = $('#ics-range').value, filter = $('#ics-filter').value;
     const persons = scope === 'me' ? state.people.filter(p => p.id === state.me) : state.people;
     let from = null, to = null;
-    if (range === 'visible' && state.days.length) { from = ymd(state.days[0]); to = ymd(state.days[state.days.length - 1]); }
+    if (range === 'visible' && state.view === 'month') { from = ymd(monthStart(state.anchor)); to = ymd(addDays(addMonths(state.anchor, 1), -1)); }
+    else if (range === 'visible' && state.days.length) { from = ymd(state.days[0]); to = ymd(state.days[state.days.length - 1]); }
     if (range === '3m') { from = ymd(todayUTC()); to = ymd(addDays(todayUTC(), 92)); }
 
     const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -925,14 +1023,23 @@
   function bindControls() {
     $('#prev').addEventListener('click', () => shift(-1));
     $('#next').addEventListener('click', () => shift(1));
-    $('#today').addEventListener('click', () => { state.anchor = todayUTC(); render(); });
-    $('#views').addEventListener('click', e => {
-      const b = e.target.closest('button[data-view]');
-      if (!b) return;
-      state.view = b.dataset.view;
+    $('#today').addEventListener('click', () => {
+      state.anchor = todayUTC();
+      if (state.view === 'month') state.scrollTarget = monthStart(state.anchor);
       render();
     });
-    $('#weekends').addEventListener('change', e => { state.weekends = e.target.checked; render(); });
+    $('#views').addEventListener('click', e => {
+      const b = e.target.closest('button[data-view]');
+      if (!b || b.dataset.view === state.view) return;
+      state.view = b.dataset.view;
+      if (state.view === 'month') state.scrollTarget = monthStart(state.anchor);
+      render();
+    });
+    $('#weekends').addEventListener('change', e => {
+      state.weekends = e.target.checked;
+      if (state.view === 'month') state.scrollTarget = monthStart(state.anchor);
+      render();
+    });
     $('#palette').addEventListener('click', e => {
       const pb = e.target.closest('[data-period]');
       if (pb) { state.period = pb.dataset.period; renderPalette(); return; }
@@ -950,8 +1057,10 @@
 
   function shift(dir) {
     const a = state.anchor;
-    if (state.view === 'month') state.anchor = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + dir, 1));
-    else state.anchor = addDays(a, dir * (state.view === 'week' ? 7 : 14));
+    if (state.view === 'month') {
+      state.anchor = addMonths(a, dir);
+      state.scrollTarget = state.anchor;
+    } else state.anchor = addDays(a, dir * (state.view === 'week' ? 7 : 14));
     render();
   }
 
@@ -1011,6 +1120,7 @@
     bindControls();
     bindPainting();
     bindExport();
+    bindScrolling();
     render();
 
     const inIframe = window.self !== window.top;
