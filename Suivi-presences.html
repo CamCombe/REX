@@ -314,8 +314,10 @@
     // Décompte en bas de grille : "present" / "absent" vient du champ kind de chaque statut ci-dessus.
     onSiteStatuses: ['Sur site'],  // statuts comptés comme "sur site" (les autres présents = "ailleurs")
     showFrenchHolidays: true,  // hachure les jours fériés (métropole)
-    lockToMe: false,           // true : on ne peut cliquer que sur sa propre ligne (confort, pas sécurité)
+    lockToMe: true,            // true : on ne peut remplir que sa propre ligne (la vraie sécurité = règles d'accès Grist)
     defaultView: 'month',      // 'week' | '2weeks' | 'month'
+    monthsBack: 12,            // vue Mois : nombre de mois consultables avant le mois en cours
+    monthsAhead: 24,           // vue Mois : nombre de mois consultables après le mois en cours
     halfDayTimes: { am: ['09:00', '12:30'], pm: ['13:30', '18:00'] }, // horaires des demi-journées dans l'export .ics
   };
 
@@ -461,12 +463,13 @@
   function onGridScroll() {
     if (state.view !== 'month' || extending || !state.ready) return;
     const w = wrapEl();
-    if (w.scrollLeft + w.clientWidth > w.scrollWidth - 400) {
+    const minFrom = addMonths(todayUTC(), -CONFIG.monthsBack), maxTo = addMonths(todayUTC(), CONFIG.monthsAhead + 1);
+    if (w.scrollLeft + w.clientWidth > w.scrollWidth - 400 && state.mr.to < maxTo) {
       extending = true;
       state.mr.to = addMonths(state.mr.to, 1);
       render();
       extending = false;
-    } else if (w.scrollLeft < 150) {
+    } else if (w.scrollLeft < 150 && state.mr.from > minFrom) {
       extending = true;
       const before = w.scrollWidth, left = w.scrollLeft;
       state.mr.from = addMonths(state.mr.from, -1);
@@ -604,7 +607,7 @@
         const label = isMe ? 'Mon planning' : (p.team || 'Sans équipe');
         h += '<tr class="team-row' + (isMe ? ' mine' : '') + '"><th colspan="' + (dayMeta.length + 1) + '"><span>' + esc(label) + '</span></th></tr>';
       }
-      const locked = CONFIG.lockToMe && state.me != null && !isMe;
+      const locked = CONFIG.lockToMe && !isMe;
       h += '<tr class="' + (isMe ? 'me' : '') + '"><th class="name-col" title="' + esc(p.email || p.name) + '">' +
         nameHtml(p) + (isMe ? '<span class="badge">moi</span>' : '') + '</th>';
       for (const m of dayMeta) {
@@ -668,6 +671,11 @@
         '<span><kbd>Maj</kbd> + clic à droite : après-midi</span>';
     }
     h += '<span>Recliquer avec le même statut : effacer</span>';
+    if (CONFIG.lockToMe) {
+      h += state.me != null
+        ? '<span>Seule votre ligne (« Mon planning ») est modifiable</span>'
+        : '<span class="warn">Choisissez votre nom dans « Je suis » pour remplir votre ligne</span>';
+    }
     if (state.halfEnabled && state.period !== 'day') {
       h += '<span class="warn">Mode « ' + (state.period === 'am' ? 'Matin' : 'Après-midi') + ' » actif : seules les ' +
         (state.period === 'am' ? 'matinées' : 'après-midi') + ' sont modifiées.</span>';
@@ -688,6 +696,9 @@
     let h = '<option value="">—</option>';
     for (const p of state.people) h += '<option value="' + p.id + '"' + (p.id === state.me ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     sel.innerHTML = h;
+    // Identifié·e automatiquement + verrouillage : on ne peut pas changer d'identité
+    sel.disabled = CONFIG.lockToMe && state.meDetection === 'ok';
+    sel.title = sel.disabled ? 'Identifié·e via votre compte Grist' : '';
   }
 
   function showNotice(html) {
@@ -1110,6 +1121,7 @@
     $('#me').addEventListener('change', e => {
       state.me = e.target.value ? Number(e.target.value) : null;
       try { state.me == null ? localStorage.removeItem(LS_ME) : localStorage.setItem(LS_ME, String(state.me)); } catch (err) { /* stockage indisponible */ }
+      renderPalette();
       render();
     });
   }
