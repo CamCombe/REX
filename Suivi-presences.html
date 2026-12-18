@@ -87,9 +87,9 @@
   th.day.today .dom { color: #a16207; }
   th.day.monday, td.cell.monday { border-left: 2px solid var(--line-strong); }
   td.cell {
-    min-width: 38px; height: 32px; text-align: center; cursor: crosshair;
+    min-width: 38px; height: 32px; text-align: center; cursor: pointer;
     font-weight: 700; font-size: 11px; letter-spacing: .02em;
-    touch-action: none; transition: background-color .08s;
+    transition: background-color .08s;
   }
   td.cell.empty:hover { background: var(--soft); }
   td.cell.today.empty { background: var(--today); }
@@ -281,7 +281,7 @@
     footerStatuses: ['Sur site', 'Télétravail'], // compteurs par jour en bas de grille
     showFrenchHolidays: true,  // hachure les jours fériés (métropole)
     lockToMe: false,           // true : on ne peut cliquer que sur sa propre ligne (confort, pas sécurité)
-    defaultView: 'week',       // 'week' | '2weeks' | 'month'
+    defaultView: 'month',      // 'week' | '2weeks' | 'month'
     halfDayTimes: { am: ['09:00', '12:30'], pm: ['13:30', '18:00'] }, // horaires des demi-journées dans l'export .ics
   };
 
@@ -299,7 +299,7 @@
     ready: false,
     people: [],              // [{id, name, email}]
     records: new Map(),      // "personId|AAAA-MM-JJ" -> {id, am, pm}  (am === pm : journée entière)
-    view: CONFIG.defaultView,
+    view: CONFIG.defaultView,      // vue au chargement
     anchor: todayUTC(),
     weekends: false,
     brush: CONFIG.statuses[0].value,
@@ -518,7 +518,7 @@
       h += '</div>';
     }
     h += '<div class="help"><b>Aide-mémoire</b>' +
-      '<span>Clic ou glisser : journée entière</span>';
+      '<span>Clic : journée entière</span>';
     if (state.halfEnabled) {
       h += '<span><kbd>Maj</kbd> + clic à gauche d\'une case : matin</span>' +
         '<span><kbd>Maj</kbd> + clic à droite : après-midi</span>';
@@ -600,7 +600,7 @@
     if (!lastXY || !state.halfEnabled) return;
     const td = cellFromPoint(lastXY.x, lastXY.y);
     if (!td) return;
-    const per = state.painting ? state.dragPeriod : (shiftDown ? halfAt(td, lastXY.x) : state.period);
+    const per = shiftDown ? halfAt(td, lastXY.x) : state.period;
     if (per === 'day') return;
     td.classList.add('hl-' + per);
     hoverTd = td;
@@ -608,31 +608,30 @@
 
   function bindPainting() {
     const grid = $('#grid');
-    grid.addEventListener('pointerdown', e => {
-      if (e.button !== 0) return;
+    // Un clic = une seule case. Pas de glisser : rester appuyé ou bouger la souris ne modifie rien d'autre.
+    grid.addEventListener('click', e => {
       const td = e.target.closest('td.cell');
       if (!td || td.classList.contains('locked')) return;
-      e.preventDefault();
+      if (state.painting) return;  // un enregistrement est déjà en cours
       state.painting = true;
       state.dragPeriod = !state.halfEnabled ? 'day' : (e.shiftKey ? halfAt(td, e.clientX) : state.period);
       const cur = currentValue(td.dataset.key);
       const curFor = state.dragPeriod === 'day' ? (cur.am === cur.pm ? cur.am : undefined) : cur[state.dragPeriod];
       state.dragMode = (state.brush === ERASE || curFor === state.brush) ? 'erase' : 'paint';
       applyTo(td);
+      state.painting = false;
+      commit();
     });
+    grid.addEventListener('mousedown', e => { if (e.shiftKey) e.preventDefault(); }); // évite la sélection de texte avec Maj
     document.addEventListener('pointermove', e => {
       lastXY = { x: e.clientX, y: e.clientY };
       shiftDown = e.shiftKey;
-      if (state.painting) { const td = cellFromPoint(e.clientX, e.clientY); if (td) applyTo(td); }
       updateHover();
     });
     grid.addEventListener('pointerleave', () => { lastXY = null; updateHover(); });
     const onKey = e => { if (e.key === 'Shift') { shiftDown = e.type === 'keydown'; updateHover(); } };
     document.addEventListener('keydown', onKey);
     document.addEventListener('keyup', onKey);
-    const end = () => { if (state.painting) { state.painting = false; commit(); } };
-    document.addEventListener('pointerup', end);
-    document.addEventListener('pointercancel', end);
   }
 
   async function commit() {
