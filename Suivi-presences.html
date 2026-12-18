@@ -85,8 +85,9 @@
   th.name-col {
     position: sticky; left: 0; z-index: 1; background: #fff;
     text-align: left; padding: 4px 10px; min-width: 150px; max-width: 220px;
-    font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  th.name-col b { font-weight: 700; }
   thead th.name-col { z-index: 3; color: var(--muted); }
   th.day.today { background: var(--today); }
   th.day.today .dom { color: #a16207; }
@@ -145,6 +146,11 @@
   tfoot th.name-col { background: var(--soft); z-index: 2; font-weight: 500; }
   tfoot td.n { font-weight: 600; color: var(--fg); }
   tfoot td.zero { color: #c4c7cc; font-weight: 400; }
+  tfoot tr.total th.name-col { font-weight: 700; color: var(--fg); }
+  tfoot tr.sub th.name-col { padding-left: 22px; font-size: 11px; }
+  tfoot tr.sub td { font-size: 11px; }
+  tfoot tr.sub td.n { font-weight: 500; }
+  tfoot tr.absent th, tfoot tr.absent td { border-top: 1px solid var(--line-strong); }
 
   /* Messages */
   .notice { margin: 24px auto; max-width: 560px; padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; }
@@ -232,7 +238,7 @@
     <div class="row"><span>Statuts</span>
       <select id="ics-filter">
         <option value="all">Tous</option>
-        <option value="absent">Absences seulement</option>
+        <option value="absent">Congés seulement</option>
       </select>
     </div>
     <textarea id="ics-text" readonly></textarea>
@@ -261,8 +267,9 @@
     tablePeople:        'Equipe',    // table des personnes
     colPeopleDisplay:   'Personne',  // libellé affiché, ex. "Camille Martin (BA)"
     colPeopleTeam:      'Equipe',    // facultatif : équipe (1er critère de tri)
-    colPeopleLastName:  'Nom',       // facultatif : nom de famille (2e critère de tri)
-    colPeopleFirstName: 'Prenom',    // facultatif : prénom (3e critère de tri)
+    colPeopleFirstName: 'Prenom',    // facultatif : prénom (2e critère de tri)
+    colPeopleLastName:  'Nom',       // facultatif : nom de famille (3e critère de tri, affiché en gras)
+    boldLastName:       true,        // met le nom de famille en gras dans la grille
     colPeopleEmail:     'Email',     // facultatif (utile pour les règles d'accès)
     colPeopleActive:    'Actif',     // facultatif : si la colonne existe et vaut Faux, la personne est masquée
     // Si les colonnes Equipe / Nom / Prenom n'existent pas, le tri est déduit du libellé
@@ -282,11 +289,11 @@
       { value: 'Télétravail', code: 'TT',  color: '#2f6fd1', kind: 'present' },
       { value: 'Déplacement', code: 'D',   color: '#7b5bd6', kind: 'present' },
       { value: 'Formation',   code: 'F',   color: '#0e9aa7', kind: 'present' },
-      { value: 'Congés',      code: 'C',   color: '#e07b22', kind: 'absent'  },
-      { value: 'RTT',         code: 'RTT', color: '#c99a06', kind: 'absent'  },
-      { value: 'Absent',      code: 'A',   color: '#7c838d', kind: 'absent'  },
+      // aliases : anciennes valeurs lues comme ce statut (et réécrites avec la nouvelle valeur si on modifie la case)
+      { value: 'Congé',       code: 'C',   color: '#e07b22', kind: 'absent', aliases: ['Congés', 'RTT', 'Absent'] },
     ],
-    footerStatuses: ['Sur site', 'Télétravail'], // compteurs par jour en bas de grille
+    // Décompte en bas de grille : "present" / "absent" vient du champ kind de chaque statut ci-dessus.
+    onSiteStatuses: ['Sur site'],  // statuts comptés comme "sur site" (les autres présents = "ailleurs")
     showFrenchHolidays: true,  // hachure les jours fériés (métropole)
     lockToMe: false,           // true : on ne peut cliquer que sur sa propre ligne (confort, pas sécurité)
     defaultView: 'month',      // 'week' | '2weeks' | 'month'
@@ -295,6 +302,9 @@
 
   /* ------------------------------------------------------------ */
   const STATUS = new Map(CONFIG.statuses.map(s => [s.value, s]));
+  const ALIAS = new Map();
+  CONFIG.statuses.forEach(s => (s.aliases || []).forEach(a => ALIAS.set(a, s.value)));
+  const canon = st => (st && ALIAS.has(st) ? ALIAS.get(st) : st);
   const ERASE = '__erase__';
   const DAY = 86400000;
   const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
@@ -395,8 +405,8 @@
     // équipes vides en dernier
     if (!a.team !== !b.team) return a.team ? -1 : 1;
     return collator.compare(a.team, b.team)
-      || collator.compare(a.lastName, b.lastName)
       || collator.compare(a.firstName, b.firstName)
+      || collator.compare(a.lastName, b.lastName)
       || collator.compare(a.name, b.name);
   }
   // Déduit équipe / nom / prénom d'un libellé "Prénom Nom (EQUIPE)"
@@ -411,6 +421,15 @@
     };
   }
   function orderedPeople() { return state.people; }
+
+  // Libellé HTML avec le nom de famille en gras (dernière occurrence dans le libellé)
+  function nameHtml(p) {
+    const label = p.name, ln = (p.lastName || '').trim();
+    if (!CONFIG.boldLastName || !ln) return esc(label);
+    const i = label.toLocaleLowerCase('fr').lastIndexOf(ln.toLocaleLowerCase('fr'));
+    if (i < 0) return esc(label);
+    return esc(label.slice(0, i)) + '<b>' + esc(label.slice(i, i + ln.length)) + '</b>' + esc(label.slice(i + ln.length));
+  }
 
   const colorOf = st => { if (!st) return null; const s = STATUS.get(st); return s ? s.color : '#9ca3af'; };
   const codeOf = st => { if (!st) return ''; const s = STATUS.get(st); return s ? s.code : '?'; };
@@ -481,7 +500,7 @@
       const isMe = p.id === state.me;
       const locked = CONFIG.lockToMe && state.me != null && !isMe;
       h += '<tr class="' + (isMe ? 'me' : '') + '"><th class="name-col" title="' + esc(p.email || p.name) + '">' +
-        esc(p.name) + (isMe ? '<span class="badge">moi</span>' : '') + '</th>';
+        nameHtml(p) + (isMe ? '<span class="badge">moi</span>' : '') + '</th>';
       for (const m of dayMeta) {
         const key = p.id + '|' + m.k;
         const v = state.records.get(key);
@@ -492,15 +511,21 @@
       h += '</tr>';
     }
     h += '</tbody><tfoot>';
-    for (const sv of CONFIG.footerStatuses) {
-      const s = STATUS.get(sv);
-      if (!s) continue;
-      h += '<tr><th class="name-col">' + esc(s.value) + '</th>';
+    const onSite = new Set(CONFIG.onSiteStatuses);
+    const kindOf = st => { const x = st && STATUS.get(st); return x ? x.kind : null; };
+    const footerRows = [
+      { label: 'Présents', cls: 'total', test: st => kindOf(st) === 'present' },
+      { label: 'dont sur site', cls: 'sub', test: st => kindOf(st) === 'present' && onSite.has(st) },
+      { label: 'dont ailleurs (TT, formation…)', cls: 'sub', test: st => kindOf(st) === 'present' && !onSite.has(st) },
+      { label: 'En congé', cls: 'total absent', test: st => kindOf(st) === 'absent' },
+    ];
+    for (const row of footerRows) {
+      h += '<tr class="' + row.cls + '"><th class="name-col">' + esc(row.label) + '</th>';
       for (const m of dayMeta) {
         let n = 0;
         for (const p of state.people) {
           const v = state.records.get(p.id + '|' + m.k);
-          if (v) n += (v.am === sv ? 0.5 : 0) + (v.pm === sv ? 0.5 : 0);
+          if (v) n += (row.test(v.am) ? 0.5 : 0) + (row.test(v.pm) ? 0.5 : 0);
         }
         h += '<td class="' + (n ? 'n' : 'zero') + '">' + fmtNum(n) + '</td>';
       }
@@ -767,8 +792,8 @@
       for (let i = 0; i < pres.id.length; i++) {
         const pid = P[i], d = D[i];
         if (!pid || typeof d !== 'number') continue;
-        const am = s2(S[i]), raw = PM ? s2(PM[i]) : null;
-        const pm = raw == null ? am : (raw === CONFIG.emptyHalf ? null : raw);
+        const am = canon(s2(S[i])), raw = PM ? s2(PM[i]) : null;
+        const pm = raw == null ? am : (raw === CONFIG.emptyHalf ? null : canon(raw));
         if (!am && !pm) continue;
         recs.set(pid + '|' + ymd(new Date(d * 1000)), { id: pres.id[i], am, pm });
       }
@@ -947,14 +972,14 @@
         const d = addDays(start, i);
         if (isWeekend(d) || holidayName(d)) continue;
         let st;
-        if (i >= leaveStart && i < leaveStart + leaveLen) st = 'Congés';
-        else if (rnd() < 0.04) st = 'RTT';
+        if (i >= leaveStart && i < leaveStart + leaveLen) st = 'Congé';
+        else if (rnd() < 0.04) st = 'Congé';
         else if (rnd() < 0.03) st = 'Formation';
         else if (ttDays.includes(d.getUTCDay())) st = 'Télétravail';
         else st = 'Sur site';
         if (i > 35 && rnd() < 0.5) continue; // l'avenir est moins rempli
         let pm = st;
-        if (st === 'Sur site' && rnd() < 0.08) pm = rnd() < 0.5 ? 'Télétravail' : 'RTT';
+        if (st === 'Sur site' && rnd() < 0.08) pm = rnd() < 0.5 ? 'Télétravail' : 'Congé';
         state.records.set(p.id + '|' + ymd(d), { id: -1, am: st, pm });
       }
     }
