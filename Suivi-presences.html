@@ -97,6 +97,28 @@
   td.cell.holiday.empty, th.day.holiday {
     background: repeating-linear-gradient(135deg, #f3f4f6 0 4px, #fff 4px 8px);
   }
+  td.cell { position: relative; }
+  td.cell.split { font-size: 10px; padding: 0; }
+  td.cell .half { display: inline-block; width: 50%; color: #fff; }
+  td.cell .half.none { color: transparent; }
+  td.cell.hl-am::after, td.cell.hl-pm::after {
+    content: ""; position: absolute; top: 2px; bottom: 2px; width: calc(50% - 3px);
+    border: 2px dashed rgba(17,24,39,.55); border-radius: 4px; background: rgba(17,24,39,.08); pointer-events: none;
+  }
+  td.cell.hl-am::after { left: 2px; }
+  td.cell.hl-pm::after { right: 2px; }
+  .palette .seg button { padding: 3px 9px; }
+  .palette .seg button.active.half-mode { background: #b45309; border-color: #b45309; }
+  .help {
+    flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center;
+    font-size: 12px; color: #4b5563; padding-top: 2px;
+  }
+  .help b { color: var(--fg); }
+  .help .warn { color: #b45309; }
+  kbd {
+    font: 11px ui-monospace, Menlo, Consolas, monospace; background: #fff; border: 1px solid var(--line-strong);
+    border-bottom-width: 2px; border-radius: 4px; padding: 0 4px;
+  }
   td.cell.locked { cursor: not-allowed; opacity: .55; }
   td.cell.unknown { background: #9ca3af; color: #fff; }
   tr.me th.name-col { background: var(--me); }
@@ -242,7 +264,10 @@
     tablePresence:    'Presences',  // table des présences (1 ligne = 1 personne × 1 jour)
     colPerson:        'Personne',   // Référence vers Equipe
     colDate:          'Date',       // Date
-    colStatus:        'Statut',     // Choix
+    colStatus:        'Statut',     // Choix : statut du matin, ou de la journée entière
+    colStatusPM:      'Statut_PM',  // facultatif (Choix) : statut de l'après-midi s'il diffère du matin.
+                                    // Vide = même statut que le matin. Sans cette colonne, pas de demi-journées.
+    emptyHalf:        '—',          // écrit dans Statut_PM pour "matin seulement, après-midi non renseigné"
 
     statuses: [
       { value: 'Sur site',    code: 'S',   color: '#1f9d55', kind: 'present' },
@@ -257,6 +282,7 @@
     showFrenchHolidays: true,  // hachure les jours fériés (métropole)
     lockToMe: false,           // true : on ne peut cliquer que sur sa propre ligne (confort, pas sécurité)
     defaultView: 'week',       // 'week' | '2weeks' | 'month'
+    halfDayTimes: { am: ['09:00', '12:30'], pm: ['13:30', '18:00'] }, // horaires des demi-journées dans l'export .ics
   };
 
   /* ------------------------------------------------------------ */
@@ -272,7 +298,7 @@
     demo: false,
     ready: false,
     people: [],              // [{id, name, email}]
-    records: new Map(),      // "personId|AAAA-MM-JJ" -> {id, status}
+    records: new Map(),      // "personId|AAAA-MM-JJ" -> {id, am, pm}  (am === pm : journée entière)
     view: CONFIG.defaultView,
     anchor: todayUTC(),
     weekends: false,
@@ -281,7 +307,10 @@
     days: [],
     painting: false,
     dragMode: 'paint',
-    pending: new Map(),      // key -> status | null (effacer)
+    pending: new Map(),      // key -> {am, pm} (null = vide)
+    period: 'day',           // mode de saisie : 'day' | 'am' | 'pm'
+    dragPeriod: 'day',
+    halfEnabled: false,      // vrai si la colonne Statut_PM existe
     reloadWanted: false,
   };
 
@@ -375,22 +404,39 @@
   }
   function orderedPeople() { return state.people; }
 
-  function cellStyle(status) {
-    const s = status && STATUS.get(status);
-    return s ? 'background:' + s.color + ';color:#fff' : '';
-  }
+  const colorOf = st => { if (!st) return null; const s = STATUS.get(st); return s ? s.color : '#9ca3af'; };
+  const codeOf = st => { if (!st) return ''; const s = STATUS.get(st); return s ? s.code : '?'; };
+  const hasValue = v => !!(v && (v.am || v.pm));
+  const fmtNum = n => (Number.isInteger(n) ? String(n) : String(n).replace('.', ','));
 
-  function cellTitle(p, d, status) {
+  function cellStyle(v) {
+    if (!hasValue(v)) return '';
+    if (v.am === v.pm) return 'background:' + colorOf(v.am) + ';color:#fff';
+    const a = colorOf(v.am) || 'transparent', b = colorOf(v.pm) || 'transparent';
+    return 'background:linear-gradient(90deg,' + a + ' 0 50%,' + b + ' 50% 100%)';
+  }
+  function cellInner(v) {
+    if (!hasValue(v)) return '';
+    if (v.am === v.pm) return esc(codeOf(v.am));
+    return '<span class="half' + (v.am ? '' : ' none') + '">' + (esc(codeOf(v.am)) || '·') + '</span>' +
+      '<span class="half' + (v.pm ? '' : ' none') + '">' + (esc(codeOf(v.pm)) || '·') + '</span>';
+  }
+  function cellTitle(p, d, v) {
     const hn = holidayName(d);
     let t = p.name + ' · ' + JOURS[d.getUTCDay()] + ' ' + fmtShort(d, true);
     if (hn) t += ' (férié : ' + hn + ')';
-    if (status) t += ' · ' + status;
+    if (hasValue(v)) t += v.am === v.pm ? ' · ' + v.am : ' · Matin : ' + (v.am || '—') + ' / Après-midi : ' + (v.pm || '—');
     return t;
+  }
+  function cellClasses(v) {
+    if (!hasValue(v)) return 'empty';
+    return 'filled' + (v.am !== v.pm ? ' split' : '');
   }
 
   function render() {
     const r = visibleRange();
     state.days = r.days;
+    hoverTd = null;
     $('#period-label').textContent = periodLabel(r);
     document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
 
@@ -430,12 +476,10 @@
         esc(p.name) + (isMe ? '<span class="badge">moi</span>' : '') + '</th>';
       for (const m of dayMeta) {
         const key = p.id + '|' + m.k;
-        const rec = state.records.get(key);
-        const st = rec ? rec.status : null;
-        const known = st && STATUS.has(st);
-        const cls = ['cell', m.cls, st ? (known ? 'filled' : 'unknown') : 'empty', locked ? 'locked' : ''].join(' ');
-        h += '<td class="' + cls + '" data-key="' + key + '" style="' + cellStyle(st) + '" title="' +
-          esc(cellTitle(p, m.d, st)) + '">' + (st ? esc(known ? STATUS.get(st).code : '?') : '') + '</td>';
+        const v = state.records.get(key);
+        const cls = ['cell', m.cls, cellClasses(v), locked ? 'locked' : ''].join(' ');
+        h += '<td class="' + cls + '" data-key="' + key + '" style="' + cellStyle(v) + '" title="' +
+          esc(cellTitle(p, m.d, v)) + '">' + cellInner(v) + '</td>';
       }
       h += '</tr>';
     }
@@ -446,8 +490,11 @@
       h += '<tr><th class="name-col">' + esc(s.value) + '</th>';
       for (const m of dayMeta) {
         let n = 0;
-        for (const p of state.people) { const rec = state.records.get(p.id + '|' + m.k); if (rec && rec.status === sv) n++; }
-        h += '<td class="' + (n ? 'n' : 'zero') + '">' + n + '</td>';
+        for (const p of state.people) {
+          const v = state.records.get(p.id + '|' + m.k);
+          if (v) n += (v.am === sv ? 0.5 : 0) + (v.pm === sv ? 0.5 : 0);
+        }
+        h += '<td class="' + (n ? 'n' : 'zero') + '">' + fmtNum(n) + '</td>';
       }
       h += '</tr>';
     }
@@ -463,7 +510,29 @@
     }
     h += '<button class="brush erase' + (state.brush === ERASE ? ' active' : '') + '" data-brush="' + ERASE + '">' +
       '<span class="chip">✕</span>Effacer</button>';
-    h += '<span class="hint" style="margin-left:6px">Cliquez ou glissez sur les cases ; recliquez pour effacer.</span>';
+    if (state.halfEnabled) {
+      h += '<span class="hint" style="margin-left:10px">Saisie :</span><div class="seg">';
+      for (const [k, label] of [['day', 'Journée'], ['am', 'Matin'], ['pm', 'Après-midi']]) {
+        h += '<button data-period="' + k + '" class="' + (state.period === k ? 'active' + (k !== 'day' ? ' half-mode' : '') : '') + '">' + label + '</button>';
+      }
+      h += '</div>';
+    }
+    h += '<div class="help"><b>Aide-mémoire</b>' +
+      '<span>Clic ou glisser : journée entière</span>';
+    if (state.halfEnabled) {
+      h += '<span><kbd>Maj</kbd> + clic à gauche d\'une case : matin</span>' +
+        '<span><kbd>Maj</kbd> + clic à droite : après-midi</span>';
+    }
+    h += '<span>Recliquer avec le même statut : effacer</span>';
+    if (state.halfEnabled && state.period !== 'day') {
+      h += '<span class="warn">Mode « ' + (state.period === 'am' ? 'Matin' : 'Après-midi') + ' » actif : seules les ' +
+        (state.period === 'am' ? 'matinées' : 'après-midi') + ' sont modifiées.</span>';
+    }
+    if (!state.halfEnabled && state.ready && !state.demo) {
+      h += '<span class="warn">Demi-journées désactivées : ajoutez une colonne <code>' + esc(CONFIG.colStatusPM) +
+        '</code> (Choix) à la table ' + esc(CONFIG.tablePresence) + '.</span>';
+    }
+    h += '</div>';
     $('#palette').innerHTML = h;
   }
 
@@ -488,32 +557,53 @@
   }
 
   /* ---------- Peinture des cases ---------- */
-  function paintCell(td, status) {
-    const known = status && STATUS.has(status);
-    td.style.cssText = cellStyle(status);
-    td.textContent = status ? (known ? STATUS.get(status).code : '?') : '';
-    td.classList.toggle('empty', !status);
-    td.classList.toggle('filled', !!known);
+  function paintCell(td, v) {
+    td.style.cssText = cellStyle(v);
+    td.innerHTML = cellInner(v);
+    td.classList.remove('empty', 'filled', 'split', 'unknown');
+    cellClasses(v).split(' ').forEach(c => td.classList.add(c));
   }
 
-  function currentStatus(key) {
+  function currentValue(key) {
     if (state.pending.has(key)) return state.pending.get(key);
     const rec = state.records.get(key);
-    return rec ? rec.status : null;
+    return rec ? { am: rec.am, pm: rec.pm } : { am: null, pm: null };
+  }
+
+  function halfAt(td, x) {
+    const r = td.getBoundingClientRect();
+    return x < r.left + r.width / 2 ? 'am' : 'pm';
   }
 
   function applyTo(td) {
-    const key = td.dataset.key;
+    const key = td.dataset.key, cur = currentValue(key);
     const target = state.dragMode === 'erase' ? null : state.brush;
-    if (state.pending.has(key) && state.pending.get(key) === target) return;
-    state.pending.set(key, target);
-    paintCell(td, target);
+    const next = { am: cur.am, pm: cur.pm };
+    if (state.dragPeriod !== 'pm') next.am = target;
+    if (state.dragPeriod !== 'am') next.pm = target;
+    if (state.pending.has(key) && next.am === cur.am && next.pm === cur.pm) return;
+    state.pending.set(key, next);
+    paintCell(td, next);
   }
 
-  function cellFromEvent(e) {
-    const el = document.elementFromPoint(e.clientX, e.clientY);
+  function cellFromPoint(x, y) {
+    const el = document.elementFromPoint(x, y);
     const td = el && el.closest ? el.closest('td.cell') : null;
     return td && !td.classList.contains('locked') ? td : null;
+  }
+
+  // Surbrillance de la demi-case visée (Maj enfoncée, ou mode Matin / Après-midi)
+  let hoverTd = null, lastXY = null, shiftDown = false;
+  function updateHover() {
+    if (hoverTd) hoverTd.classList.remove('hl-am', 'hl-pm');
+    hoverTd = null;
+    if (!lastXY || !state.halfEnabled) return;
+    const td = cellFromPoint(lastXY.x, lastXY.y);
+    if (!td) return;
+    const per = state.painting ? state.dragPeriod : (shiftDown ? halfAt(td, lastXY.x) : state.period);
+    if (per === 'day') return;
+    td.classList.add('hl-' + per);
+    hoverTd = td;
   }
 
   function bindPainting() {
@@ -524,15 +614,22 @@
       if (!td || td.classList.contains('locked')) return;
       e.preventDefault();
       state.painting = true;
-      const cur = currentStatus(td.dataset.key);
-      state.dragMode = (state.brush === ERASE || cur === state.brush) ? 'erase' : 'paint';
+      state.dragPeriod = !state.halfEnabled ? 'day' : (e.shiftKey ? halfAt(td, e.clientX) : state.period);
+      const cur = currentValue(td.dataset.key);
+      const curFor = state.dragPeriod === 'day' ? (cur.am === cur.pm ? cur.am : undefined) : cur[state.dragPeriod];
+      state.dragMode = (state.brush === ERASE || curFor === state.brush) ? 'erase' : 'paint';
       applyTo(td);
     });
     document.addEventListener('pointermove', e => {
-      if (!state.painting) return;
-      const td = cellFromEvent(e);
-      if (td) applyTo(td);
+      lastXY = { x: e.clientX, y: e.clientY };
+      shiftDown = e.shiftKey;
+      if (state.painting) { const td = cellFromPoint(e.clientX, e.clientY); if (td) applyTo(td); }
+      updateHover();
     });
+    grid.addEventListener('pointerleave', () => { lastXY = null; updateHover(); });
+    const onKey = e => { if (e.key === 'Shift') { shiftDown = e.type === 'keydown'; updateHover(); } };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('keyup', onKey);
     const end = () => { if (state.painting) { state.painting = false; commit(); } };
     document.addEventListener('pointerup', end);
     document.addEventListener('pointercancel', end);
@@ -540,33 +637,40 @@
 
   async function commit() {
     const T = resolved.tablePresence || CONFIG.tablePresence;
-    const C_STATUS = resolved.colStatus || CONFIG.colStatus, C_PERSON = resolved.colPerson || CONFIG.colPerson, C_DATE = resolved.colDate || CONFIG.colDate;
+    const C_STATUS = resolved.colStatus || CONFIG.colStatus, C_PERSON = resolved.colPerson || CONFIG.colPerson,
+      C_DATE = resolved.colDate || CONFIG.colDate, C_PM = resolved.colStatusPM;
     const actions = [], addKeys = [];
-    for (const [key, status] of state.pending) {
+    for (const [key, v] of state.pending) {
       const sep = key.indexOf('|');
       const pid = Number(key.slice(0, sep)), date = key.slice(sep + 1);
       const rec = state.records.get(key);
-      if (status === null) {
+      const fields = () => {
+        const f = {};
+        f[C_STATUS] = v.am || '';
+        if (C_PM) f[C_PM] = v.am === v.pm ? '' : (v.pm || CONFIG.emptyHalf);
+        return f;
+      };
+      if (!hasValue(v)) {
         if (rec) {
           if (rec.id) actions.push(['RemoveRecord', T, rec.id]);
           state.records.delete(key);
         }
       } else if (rec && rec.id) {
-        if (rec.status !== status) { actions.push(['UpdateRecord', T, rec.id, { [C_STATUS]: status }]); rec.status = status; }
+        if (rec.am !== v.am || rec.pm !== v.pm) { actions.push(['UpdateRecord', T, rec.id, fields()]); rec.am = v.am; rec.pm = v.pm; }
       } else if (!rec) {
-        const fields = {};
-        fields[C_PERSON] = pid;
-        fields[C_DATE] = parseYmd(date).getTime() / 1000;
-        fields[C_STATUS] = status;
-        actions.push(['AddRecord', T, null, fields]);
+        const f = fields();
+        f[C_PERSON] = pid;
+        f[C_DATE] = parseYmd(date).getTime() / 1000;
+        actions.push(['AddRecord', T, null, f]);
         addKeys[actions.length - 1] = key;
-        state.records.set(key, { id: null, status });
+        state.records.set(key, { id: null, am: v.am, pm: v.pm });
       } else {
-        rec.status = status; // ligne en cours de création : sera resynchronisée au rechargement
+        rec.am = v.am; rec.pm = v.pm; // ligne en cours de création : resynchronisée au rechargement
       }
     }
     state.pending.clear();
     render();
+    updateHover();
     if (!actions.length || state.demo) { if (state.demo && actions.length) toast('Démo : ' + actions.length + ' modification(s) (non enregistrées)'); return; }
     try {
       const res = await grist.docApi.applyUserActions(actions);
@@ -628,6 +732,9 @@
       if (missing.length) throw new SetupError('Colonne(s) ' + missing.map(m => '"' + m + '"').join(', ') + ' introuvable(s) dans la table ' + tPres + '.',
         'Colonnes présentes : <code>' + listCols(pres).map(esc).join('</code>, <code>') + '</code>');
       resolved.colPerson = cPerson; resolved.colDate = cDate; resolved.colStatus = cStatus;
+      const cPM = pickKey(kr, CONFIG.colStatusPM);
+      resolved.colStatusPM = cPM;
+      if (!cPM && state.period !== 'day') state.period = 'day';
 
       const col = name => { const k = pickKey(kp, name); return k ? ppl[k] : null; };
       const labels = ppl[cDisplay], teams = col(CONFIG.colPeopleTeam) || col('Bureau') || col('Service'), lasts = col(CONFIG.colPeopleLastName),
@@ -648,13 +755,20 @@
       }).filter(p => p.active).sort(comparePeople);
 
       const recs = new Map();
-      const P = pres[cPerson], D = pres[cDate], S = pres[cStatus];
+      const P = pres[cPerson], D = pres[cDate], S = pres[cStatus], PM = cPM ? pres[cPM] : null;
+      const s2 = v => { const t = v == null ? '' : String(v).trim(); return t || null; };
       for (let i = 0; i < pres.id.length; i++) {
         const pid = P[i], d = D[i];
-        if (!pid || typeof d !== 'number' || !S[i]) continue;
-        recs.set(pid + '|' + ymd(new Date(d * 1000)), { id: pres.id[i], status: S[i] });
+        if (!pid || typeof d !== 'number') continue;
+        const am = s2(S[i]), raw = PM ? s2(PM[i]) : null;
+        const pm = raw == null ? am : (raw === CONFIG.emptyHalf ? null : raw);
+        if (!am && !pm) continue;
+        recs.set(pid + '|' + ymd(new Date(d * 1000)), { id: pres.id[i], am, pm });
       }
       state.records = recs;
+      state.ready = true;
+      state.halfEnabled = !!cPM;
+      renderPalette();
       if (state.me != null && !state.people.some(p => p.id === state.me)) state.me = null;
       state.ready = true;
       renderMeSelect();
@@ -707,25 +821,33 @@
         const date = key.slice(sep + 1);
         if (from && date < from) continue;
         if (to && date > to) continue;
-        const s = STATUS.get(rec.status);
-        if (filter === 'absent' && (!s || s.kind !== 'absent')) continue;
-        items.push({ date, status: rec.status });
+        const keep = st => { if (!st) return false; const s = STATUS.get(st); return filter !== 'absent' || (s && s.kind === 'absent'); };
+        if (rec.am === rec.pm) { if (keep(rec.am)) items.push({ date, status: rec.am, half: null }); }
+        else {
+          if (keep(rec.am)) items.push({ date, status: rec.am, half: 'am' });
+          if (keep(rec.pm)) items.push({ date, status: rec.pm, half: 'pm' });
+        }
       }
-      items.sort((a, b) => (a.date < b.date ? -1 : 1));
+      items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.half === 'pm' ? 1 : -1)));
       const events = [];
       for (const it of items) {
         const last = events[events.length - 1];
-        if (last && last.status === it.status && ymd(addDays(parseYmd(last.end), 1)) === it.date) last.end = it.date;
-        else events.push({ start: it.date, end: it.date, status: it.status });
+        if (!it.half && last && !last.half && last.status === it.status && ymd(addDays(parseYmd(last.end), 1)) === it.date) last.end = it.date;
+        else events.push({ start: it.date, end: it.date, status: it.status, half: it.half });
       }
+      const hhmm = t => t.replace(':', '') + '00';
       for (const ev of events) {
         const s = STATUS.get(ev.status);
-        const summary = scope === 'me' ? ev.status : p.name + ' – ' + ev.status;
+        const label = ev.status + (ev.half === 'am' ? ' (matin)' : ev.half === 'pm' ? ' (après-midi)' : '');
+        const summary = scope === 'me' ? label : p.name + ' – ' + label;
+        const d0 = ev.start.replace(/-/g, '');
+        const when = ev.half
+          ? ['DTSTART:' + d0 + 'T' + hhmm(CONFIG.halfDayTimes[ev.half][0]), 'DTEND:' + d0 + 'T' + hhmm(CONFIG.halfDayTimes[ev.half][1])]
+          : ['DTSTART;VALUE=DATE:' + d0, 'DTEND;VALUE=DATE:' + ymd(addDays(parseYmd(ev.end), 1)).replace(/-/g, '')];
         lines.push('BEGIN:VEVENT',
-          'UID:presence-' + p.id + '-' + ev.start.replace(/-/g, '') + '@grist-presences',
+          'UID:presence-' + p.id + '-' + d0 + (ev.half ? '-' + ev.half : '') + '@grist-presences',
           'DTSTAMP:' + now,
-          'DTSTART;VALUE=DATE:' + ev.start.replace(/-/g, ''),
-          'DTEND;VALUE=DATE:' + ymd(addDays(parseYmd(ev.end), 1)).replace(/-/g, ''),
+          ...when,
           'SUMMARY:' + icsEscape(summary),
           'CATEGORIES:' + icsEscape(ev.status),
           'TRANSP:' + (s && s.kind === 'absent' ? 'OPAQUE' : 'TRANSPARENT'),
@@ -780,6 +902,8 @@
     });
     $('#weekends').addEventListener('change', e => { state.weekends = e.target.checked; render(); });
     $('#palette').addEventListener('click', e => {
+      const pb = e.target.closest('[data-period]');
+      if (pb) { state.period = pb.dataset.period; renderPalette(); return; }
       const b = e.target.closest('[data-brush]');
       if (!b) return;
       state.brush = b.dataset.brush;
@@ -822,10 +946,14 @@
         else if (ttDays.includes(d.getUTCDay())) st = 'Télétravail';
         else st = 'Sur site';
         if (i > 35 && rnd() < 0.5) continue; // l'avenir est moins rempli
-        state.records.set(p.id + '|' + ymd(d), { id: -1, status: st });
+        let pm = st;
+        if (st === 'Sur site' && rnd() < 0.08) pm = rnd() < 0.5 ? 'Télétravail' : 'RTT';
+        state.records.set(p.id + '|' + ymd(d), { id: -1, am: st, pm });
       }
     }
     state.ready = true;
+    state.halfEnabled = true;
+    renderPalette();
     renderMeSelect();
     render();
   }
