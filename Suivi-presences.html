@@ -149,6 +149,8 @@
     text-transform: uppercase; letter-spacing: .05em;
   }
   tr.team-row th span { position: sticky; left: 0; padding: 0 10px; }
+  tr.team-row.mine th { background: #dcf5e8; color: #166534; }
+  .me-hint { font-size: 11px; color: var(--muted); }
   tfoot th, tfoot td {
     position: sticky; bottom: 0; background: var(--soft); z-index: 1;
     font-size: 12px; color: var(--muted); text-align: center; padding: 3px 2px;
@@ -219,6 +221,7 @@
       <label class="check" style="color:inherit">Je suis
         <select id="me"><option value="">—</option></select>
       </label>
+      <span class="me-hint" id="me-hint"></span>
       <button id="export-btn" title="Exporter vers un agenda (Thunderbird, Outlook…)">Exporter .ics</button>
     </div>
   </div>
@@ -286,6 +289,11 @@
     // Si les colonnes Equipe / Nom / Prenom n'existent pas, le tri est déduit du libellé
     // "Prénom Nom (EQUIPE)" : équipe entre parenthèses, nom de famille = dernier mot avant.
     showTeamHeaders:    true,        // intercale une ligne de titre par équipe
+
+    // Identification automatique de la personne connectée (voir mode d'emploi) :
+    // table technique dont la colonne Email a la formule déclencheur user.Email (nouvelles lignes).
+    tableSession:     'Session',
+    colSessionEmail:  'Email',
 
     tablePresence:    'Presences',  // table des présences (1 ligne = 1 personne × 1 jour)
     colPerson:        'Personne',   // Référence vers Equipe
@@ -583,13 +591,19 @@
     }
     h += '</tr></thead><tbody>';
 
-    let lastTeam;
-    for (const p of orderedPeople()) {
-      if (CONFIG.showTeamHeaders && p.team !== lastTeam) {
-        lastTeam = p.team;
-        h += '<tr class="team-row"><th colspan="' + (dayMeta.length + 1) + '"><span>' + esc(p.team || 'Sans équipe') + '</span></th></tr>';
+    // La ligne de la personne connectée (ou choisie dans "Je suis") passe tout en haut
+    const all = orderedPeople();
+    const meP = all.find(p => p.id === state.me);
+    const rows = meP ? [meP].concat(all.filter(p => p !== meP)) : all;
+    let lastGroup;
+    for (const p of rows) {
+      const isMe = p === meP;
+      const group = isMe ? '\u0000moi' : p.team;
+      if ((CONFIG.showTeamHeaders || isMe || lastGroup === '\u0000moi') && group !== lastGroup) {
+        lastGroup = group;
+        const label = isMe ? 'Mon planning' : (p.team || 'Sans équipe');
+        h += '<tr class="team-row' + (isMe ? ' mine' : '') + '"><th colspan="' + (dayMeta.length + 1) + '"><span>' + esc(label) + '</span></th></tr>';
       }
-      const isMe = p.id === state.me;
       const locked = CONFIG.lockToMe && state.me != null && !isMe;
       h += '<tr class="' + (isMe ? 'me' : '') + '"><th class="name-col" title="' + esc(p.email || p.name) + '">' +
         nameHtml(p) + (isMe ? '<span class="badge">moi</span>' : '') + '</th>';
@@ -657,6 +671,9 @@
     if (state.halfEnabled && state.period !== 'day') {
       h += '<span class="warn">Mode « ' + (state.period === 'am' ? 'Matin' : 'Après-midi') + ' » actif : seules les ' +
         (state.period === 'am' ? 'matinées' : 'après-midi') + ' sont modifiées.</span>';
+    }
+    if (state.meDetection === 'no-table' && state.ready && !state.demo) {
+      h += '<span class="warn">Identification automatique désactivée : créez la table <code>' + esc(CONFIG.tableSession) + '</code>.</span>';
     }
     if (!state.halfEnabled && state.ready && !state.demo) {
       h += '<span class="warn">Demi-journées désactivées : ajoutez une colonne <code>' + esc(CONFIG.colStatusPM) +
@@ -829,6 +846,45 @@
   }
   const listCols = obj => Object.keys(obj).filter(k => k !== 'id' && k !== 'manualSort' && !k.startsWith('gristHelper_'));
 
+  // Identification de la personne connectée via la table technique "Session"
+  // (formule déclencheur user.Email : Grist remplit l'email de qui crée la ligne).
+  async function detectMe(tables) {
+    state.meDetection = 'pending';
+    const T = pickKey(tables, CONFIG.tableSession);
+    if (!T) { state.meDetection = 'no-table'; return; }
+    let id = null;
+    try {
+      const res = await grist.docApi.applyUserActions([['AddRecord', T, null, {}]]);
+      id = res && res.retValues ? res.retValues[0] : null;
+      const data = await grist.docApi.fetchTable(T);
+      const col = pickKey(Object.keys(data), CONFIG.colSessionEmail);
+      const i = data.id.indexOf(id);
+      const email = col && i >= 0 ? String(data[col][i] || '').trim().toLowerCase() : '';
+      // supprime la ligne créée + d'éventuels restes de cette même personne
+      const mine = col ? data.id.filter((rid, k) => rid === id || (email && String(data[col][k] || '').trim().toLowerCase() === email)) : [id];
+      id = null;
+      await grist.docApi.applyUserActions([['BulkRemoveRecord', T, mine]]);
+      if (!email) { state.meDetection = 'no-email'; return; }
+      state.myEmail = email;
+      const p = state.people.find(x => (x.email || '').trim().toLowerCase() === email);
+      if (p) { state.me = p.id; state.meDetection = 'ok'; try { localStorage.setItem(LS_ME, String(p.id)); } catch (e) { /* ignore */ } }
+      else state.meDetection = 'not-found';
+    } catch (err) {
+      console.warn('Identification automatique impossible', err);
+      state.meDetection = 'error';
+      if (id) { try { await grist.docApi.applyUserActions([['RemoveRecord', T, id]]); } catch (e) { /* ignore */ } }
+    }
+  }
+
+  function renderMeHint() {
+    const el = $('#me-hint');
+    const st = state.meDetection;
+    el.textContent = st === 'ok' ? 'identifié·e automatiquement'
+      : st === 'not-found' ? (state.myEmail + ' absent de la table ' + CONFIG.tablePeople)
+      : '';
+    el.title = st === 'no-table' ? 'Créez une table "' + CONFIG.tableSession + '" pour l\'identification automatique' : '';
+  }
+
   async function load() {
     if (state.painting) { state.reloadWanted = true; return; }
     try {
@@ -898,9 +954,12 @@
       state.ready = true;
       state.halfEnabled = !!cPM;
       renderPalette();
+      if (!state.meDetection) await detectMe(tables);
       if (state.me != null && !state.people.some(p => p.id === state.me)) state.me = null;
       state.ready = true;
       renderMeSelect();
+      renderMeHint();
+      renderPalette();
       render();
     } catch (err) {
       console.error(err);
