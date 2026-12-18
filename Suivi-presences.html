@@ -306,10 +306,10 @@
     statuses: [
       { value: 'Sur site',    code: 'S',   color: '#1f9d55', kind: 'present' },
       { value: 'Télétravail', code: 'TT',  color: '#2f6fd1', kind: 'present' },
-      { value: 'Déplacement', code: 'D',   color: '#7b5bd6', kind: 'present' },
-      { value: 'Formation',   code: 'F',   color: '#0e9aa7', kind: 'present' },
       // aliases : anciennes valeurs lues comme ce statut (et réécrites avec la nouvelle valeur si on modifie la case)
       { value: 'Congé',       code: 'C',   color: '#e07b22', kind: 'absent', aliases: ['Congés', 'RTT', 'Absent'] },
+      { value: 'Déplacement', code: 'D',   color: '#7b5bd6', kind: 'present' },
+      { value: 'Formation',   code: 'F',   color: '#0e9aa7', kind: 'present' },
     ],
     // Décompte en bas de grille : "present" / "absent" vient du champ kind de chaque statut ci-dessus.
     onSiteStatuses: ['Sur site'],  // statuts comptés comme "sur site" (les autres présents = "ailleurs")
