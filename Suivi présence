@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Présences de l'équipe</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1f2328;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --line-strong: #d1d5db;
+    --soft: #f6f7f9;
+    --accent: #16b378;
+    --today: #fff7d6;
+    --me: #eefaf4;
+    --radius: 6px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--fg);
+    background: var(--bg);
+  }
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  /* Barre d'outils */
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+    padding: 8px 10px; border-bottom: 1px solid var(--line);
+  }
+  .group { display: flex; align-items: center; gap: 6px; }
+  .spacer { flex: 1; }
+  button, select {
+    font: inherit; color: inherit; background: #fff;
+    border: 1px solid var(--line-strong); border-radius: var(--radius);
+    padding: 4px 9px; cursor: pointer;
+  }
+  button:hover { background: var(--soft); }
+  button.icon { padding: 4px 8px; font-size: 15px; line-height: 1; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
+  .seg button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+  .seg button.active { background: var(--fg); color: #fff; border-color: var(--fg); position: relative; }
+  #period-label { font-weight: 600; font-size: 14px; margin-left: 4px; white-space: nowrap; }
+  label.check { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); cursor: pointer; }
+
+  /* Palette (pinceau) */
+  .palette {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--soft);
+  }
+  .palette .hint { color: var(--muted); margin-right: 4px; }
+  .brush {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #fff; border: 1px solid var(--line-strong); border-radius: 999px;
+    padding: 3px 10px 3px 4px;
+  }
+  .brush .chip {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 26px; height: 20px; padding: 0 4px; border-radius: 999px;
+    color: #fff; font-size: 11px; font-weight: 700;
+  }
+  .brush.active { border-color: var(--fg); box-shadow: 0 0 0 2px var(--fg) inset; }
+  .brush.erase .chip { background: #fff; color: var(--muted); border: 1px dashed var(--line-strong); }
+
+  /* Grille */
+  .grid-wrap { flex: 1; overflow: auto; position: relative; }
+  table { border-collapse: separate; border-spacing: 0; min-width: 100%; user-select: none; }
+  th, td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  thead th {
+    position: sticky; top: 0; z-index: 2; background: #fff;
+    font-weight: 500; color: var(--muted); padding: 4px 2px; text-align: center;
+  }
+  thead th .dow { font-size: 11px; text-transform: capitalize; }
+  thead th .dom { font-size: 14px; color: var(--fg); font-weight: 600; }
+  th.name-col {
+    position: sticky; left: 0; z-index: 1; background: #fff;
+    text-align: left; padding: 4px 10px; min-width: 150px; max-width: 220px;
+    font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  thead th.name-col { z-index: 3; color: var(--muted); }
+  th.day.today { background: var(--today); }
+  th.day.today .dom { color: #a16207; }
+  th.day.monday, td.cell.monday { border-left: 2px solid var(--line-strong); }
+  td.cell {
+    min-width: 38px; height: 32px; text-align: center; cursor: crosshair;
+    font-weight: 700; font-size: 11px; letter-spacing: .02em;
+    touch-action: none; transition: background-color .08s;
+  }
+  td.cell.empty:hover { background: var(--soft); }
+  td.cell.today.empty { background: var(--today); }
+  td.cell.weekend.empty, th.day.weekend { background: #fafafa; }
+  td.cell.holiday.empty, th.day.holiday {
+    background: repeating-linear-gradient(135deg, #f3f4f6 0 4px, #fff 4px 8px);
+  }
+  td.cell.locked { cursor: not-allowed; opacity: .55; }
+  td.cell.unknown { background: #9ca3af; color: #fff; }
+  tr.me th.name-col { background: var(--me); }
+  tr.me th.name-col::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+  .badge {
+    font-size: 10px; font-weight: 600; color: #fff; background: var(--accent);
+    border-radius: 999px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px;
+  }
+  tfoot th, tfoot td {
+    position: sticky; bottom: 0; background: var(--soft); z-index: 1;
+    font-size: 12px; color: var(--muted); text-align: center; padding: 3px 2px;
+  }
+  tfoot tr:first-child th, tfoot tr:first-child td { border-top: 1px solid var(--line-strong); }
+  tfoot th.name-col { background: var(--soft); z-index: 2; font-weight: 500; }
+  tfoot td.n { font-weight: 600; color: var(--fg); }
+  tfoot td.zero { color: #c4c7cc; font-weight: 400; }
+
+  /* Messages */
+  .notice { margin: 24px auto; max-width: 560px; padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; }
+  .notice h3 { margin: 0 0 8px; font-size: 15px; }
+  .notice code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  .notice ul { margin: 6px 0; padding-left: 20px; }
+  .demo-banner { background: #fff7d6; color: #854d0e; padding: 5px 10px; font-size: 12px; border-bottom: 1px solid #fde68a; }
+  #toast {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%) translateY(20px);
+    background: #1f2328; color: #fff; padding: 8px 14px; border-radius: 8px;
+    opacity: 0; pointer-events: none; transition: all .2s; max-width: 90%; z-index: 10;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.error { background: #b42318; }
+
+  /* Dialogue export */
+  dialog { border: 1px solid var(--line-strong); border-radius: 10px; padding: 0; width: min(520px, 94vw); }
+  dialog::backdrop { background: rgba(0,0,0,.25); }
+  .dlg-head { padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 14px; }
+  .dlg-body { padding: 12px 16px; display: grid; gap: 10px; }
+  .dlg-body .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .dlg-body .row > span { width: 90px; color: var(--muted); }
+  .dlg-body textarea { width: 100%; height: 120px; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+  .dlg-foot { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .dlg-foot .muted { color: var(--muted); margin-right: auto; font-size: 12px; }
+  a.btn {
+    text-decoration: none; color: #fff; background: var(--accent); border: 1px solid var(--accent);
+    border-radius: var(--radius); padding: 4px 10px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="demo-banner" class="demo-banner" hidden>Mode démo : données fictives, rien n'est enregistré. Dans Grist, le widget lit et écrit dans vos tables.</div>
+
+  <div class="toolbar">
+    <div class="group">
+      <button class="icon" id="prev" title="Période précédente">‹</button>
+      <button id="today">Aujourd'hui</button>
+      <button class="icon" id="next" title="Période suivante">›</button>
+      <span id="period-label"></span>
+    </div>
+    <div class="spacer"></div>
+    <div class="group">
+      <div class="seg" id="views">
+        <button data-view="week">Semaine</button>
+        <button data-view="2weeks">2 semaines</button>
+        <button data-view="month">Mois</button>
+      </div>
+      <label class="check"><input type="checkbox" id="weekends"> Week-ends</label>
+    </div>
+    <div class="group">
+      <label class="check" style="color:inherit">Je suis
+        <select id="me"><option value="">—</option></select>
+      </label>
+      <button id="export-btn" title="Exporter vers un agenda (Thunderbird, Outlook…)">Exporter .ics</button>
+    </div>
+  </div>
+
+  <div class="palette" id="palette"></div>
+
+  <div class="grid-wrap" id="grid-wrap">
+    <table id="grid"></table>
+  </div>
+</div>
+
+<dialog id="ics-dialog">
+  <div class="dlg-head">Exporter vers un agenda (.ics)</div>
+  <div class="dlg-body">
+    <div class="row"><span>Personnes</span>
+      <select id="ics-scope">
+        <option value="me">Moi seulement</option>
+        <option value="all">Toute l'équipe</option>
+      </select>
+    </div>
+    <div class="row"><span>Période</span>
+      <select id="ics-range">
+        <option value="visible">Période affichée</option>
+        <option value="3m" selected>Les 3 prochains mois</option>
+        <option value="all">Tout l'historique</option>
+      </select>
+    </div>
+    <div class="row"><span>Statuts</span>
+      <select id="ics-filter">
+        <option value="all">Tous</option>
+        <option value="absent">Absences seulement</option>
+      </select>
+    </div>
+    <textarea id="ics-text" readonly></textarea>
+  </div>
+  <div class="dlg-foot">
+    <span class="muted" id="ics-count"></span>
+    <button id="ics-copy">Copier</button>
+    <a class="btn" id="ics-download" download="presences.ics" href="#">Télécharger</a>
+    <button id="ics-close">Fermer</button>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+   * CONFIGURATION : adaptez les noms à votre document Grist.
+   * Les valeurs de "statuses" doivent être identiques aux choix
+   * de la colonne Statut (type Choix) dans Grist.
+   * ============================================================ */
+  const CONFIG = {
+    tablePeople:      'Equipe',     // table des personnes
+    colPeopleName:    'Nom',
+    colPeopleEmail:   'Email',      // facultatif (utile pour les règles d'accès)
+    colPeopleActive:  'Actif',      // facultatif : si la colonne existe et vaut Faux, la personne est masquée
+
+    tablePresence:    'Presences',  // table des présences (1 ligne = 1 personne × 1 jour)
+    colPerson:        'Personne',   // Référence vers Equipe
+    colDate:          'Date',       // Date
+    colStatus:        'Statut',     // Choix
+
+    statuses: [
+      { value: 'Sur site',    code: 'S',   color: '#1f9d55', kind: 'present' },
+      { value: 'Télétravail', code: 'TT',  color: '#2f6fd1', kind: 'present' },
+      { value: 'Déplacement', code: 'D',   color: '#7b5bd6', kind: 'present' },
+      { value: 'Formation',   code: 'F',   color: '#0e9aa7', kind: 'present' },
+      { value: 'Congés',      code: 'C',   color: '#e07b22', kind: 'absent'  },
+      { value: 'RTT',         code: 'RTT', color: '#c99a06', kind: 'absent'  },
+      { value: 'Absent',      code: 'A',   color: '#7c838d', kind: 'absent'  },
+    ],
+    footerStatuses: ['Sur site', 'Télétravail'], // compteurs par jour en bas de grille
+    showFrenchHolidays: true,  // hachure les jours fériés (métropole)
+    lockToMe: false,           // true : on ne peut cliquer que sur sa propre ligne (confort, pas sécurité)
+    defaultView: 'week',       // 'week' | '2weeks' | 'month'
+  };
+
+  /* ------------------------------------------------------------ */
+  const STATUS = new Map(CONFIG.statuses.map(s => [s.value, s]));
+  const ERASE = '__erase__';
+  const DAY = 86400000;
+  const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+  const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const MOIS_LONG = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const LS_ME = 'grist-presences-me';
+
+  const state = {
+    demo: false,
+    ready: false,
+    people: [],              // [{id, name, email}]
+    records: new Map(),      // "personId|AAAA-MM-JJ" -> {id, status}
+    view: CONFIG.defaultView,
+    anchor: todayUTC(),
+    weekends: false,
+    brush: CONFIG.statuses[0].value,
+    me: null,
+    days: [],
+    painting: false,
+    dragMode: 'paint',
+    pending: new Map(),      // key -> status | null (effacer)
+    reloadWanted: false,
+  };
+
+  const $ = sel => document.querySelector(sel);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------- Dates (tout en UTC pour coller aux dates Grist) ---------- */
+  function todayUTC() { const n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())); }
+  function addDays(d, n) { return new Date(d.getTime() + n * DAY); }
+  function ymd(d) { return d.toISOString().slice(0, 10); }
+  function parseYmd(s) { return new Date(s + 'T00:00:00Z'); }
+  function startOfWeek(d) { return addDays(d, -((d.getUTCDay() + 6) % 7)); }
+  function isWeekend(d) { const w = d.getUTCDay(); return w === 0 || w === 6; }
+  function fmtShort(d, withYear) { return d.getUTCDate() + ' ' + MOIS[d.getUTCMonth()] + (withYear ? ' ' + d.getUTCFullYear() : ''); }
+  function isoWeek(d) {
+    const t = new Date(d.getTime());
+    t.setUTCDate(t.getUTCDate() + 3 - ((t.getUTCDay() + 6) % 7));
+    const jan4 = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+    return 1 + Math.round(((t - jan4) / DAY - 3 + ((jan4.getUTCDay() + 6) % 7)) / 7);
+  }
+  function easter(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(Date.UTC(y, month - 1, day));
+  }
+  const holidayCache = {};
+  function holidays(y) {
+    if (holidayCache[y]) return holidayCache[y];
+    const e = easter(y), m = {}, U = (mo, da) => new Date(Date.UTC(y, mo - 1, da));
+    const add = (d, n) => { m[ymd(d)] = n; };
+    add(U(1, 1), "Jour de l'an"); add(addDays(e, 1), 'Lundi de Pâques'); add(U(5, 1), 'Fête du Travail');
+    add(U(5, 8), '8 mai 1945'); add(addDays(e, 39), 'Ascension'); add(addDays(e, 50), 'Lundi de Pentecôte');
+    add(U(7, 14), '14 juillet'); add(U(8, 15), 'Assomption'); add(U(11, 1), 'Toussaint');
+    add(U(11, 11), '11 novembre'); add(U(12, 25), 'Noël');
+    return (holidayCache[y] = m);
+  }
+  function holidayName(d) { return CONFIG.showFrenchHolidays ? holidays(d.getUTCFullYear())[ymd(d)] : undefined; }
+
+  function visibleRange() {
+    const a = state.anchor;
+    let start, n;
+    if (state.view === 'month') {
+      start = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1));
+      n = Math.round((new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1)) - start) / DAY);
+    } else {
+      start = startOfWeek(a);
+      n = state.view === 'week' ? 7 : 14;
+    }
+    const days = [];
+    for (let i = 0; i < n; i++) {
+      const d = addDays(start, i);
+      if (!state.weekends && isWeekend(d)) continue;
+      days.push(d);
+    }
+    return { start, end: addDays(start, n - 1), days };
+  }
+
+  function periodLabel(r) {
+    if (state.view === 'month') {
+      const m = MOIS_LONG[r.start.getUTCMonth()];
+      return m.charAt(0).toUpperCase() + m.slice(1) + ' ' + r.start.getUTCFullYear();
+    }
+    const first = r.days[0] || r.start, last = r.days[r.days.length - 1] || r.end;
+    const w1 = isoWeek(r.start), w2 = isoWeek(r.end);
+    const sem = w1 === w2 ? 'Semaine ' + w1 : 'Semaines ' + w1 + '–' + w2;
+    return sem + ' · ' + fmtShort(first, first.getUTCFullYear() !== last.getUTCFullYear()) + ' – ' + fmtShort(last, true);
+  }
+
+  /* ---------- Rendu ---------- */
+  function orderedPeople() {
+    const list = state.people.slice();
+    if (state.me != null) {
+      const i = list.findIndex(p => p.id === state.me);
+      if (i > 0) list.unshift(list.splice(i, 1)[0]);
+    }
+    return list;
+  }
+
+  function cellStyle(status) {
+    const s = status && STATUS.get(status);
+    return s ? 'background:' + s.color + ';color:#fff' : '';
+  }
+
+  function cellTitle(p, d, status) {
+    const hn = holidayName(d);
+    let t = p.name + ' · ' + JOURS[d.getUTCDay()] + ' ' + fmtShort(d, true);
+    if (hn) t += ' (férié : ' + hn + ')';
+    if (status) t += ' · ' + status;
+    return t;
+  }
+
+  function render() {
+    const r = visibleRange();
+    state.days = r.days;
+    $('#period-label').textContent = periodLabel(r);
+    document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+
+    if (!state.ready) return;
+    if (!state.people.length) {
+      showNotice('<h3>Aucune personne à afficher</h3><p>Ajoutez les membres de l\'équipe dans la table <code>' +
+        esc(CONFIG.tablePeople) + '</code> (colonne <code>' + esc(CONFIG.colPeopleName) + '</code>).</p>');
+      return;
+    }
+
+    const today = ymd(todayUTC());
+    const dayMeta = r.days.map(d => {
+      const k = ymd(d), hn = holidayName(d), cls = [];
+      if (k === today) cls.push('today');
+      if (isWeekend(d)) cls.push('weekend');
+      if (hn) cls.push('holiday');
+      if (d.getUTCDay() === 1) cls.push('monday');
+      return { d, k, hn, cls: cls.join(' ') };
+    });
+
+    let h = '<thead><tr><th class="name-col">Personne</th>';
+    for (const m of dayMeta) {
+      h += '<th class="day ' + m.cls + '" title="' + esc(m.hn || '') + '"><div class="dow">' + JOURS[m.d.getUTCDay()] +
+        '</div><div class="dom">' + m.d.getUTCDate() + '</div></th>';
+    }
+    h += '</tr></thead><tbody>';
+
+    for (const p of orderedPeople()) {
+      const isMe = p.id === state.me;
+      const locked = CONFIG.lockToMe && state.me != null && !isMe;
+      h += '<tr class="' + (isMe ? 'me' : '') + '"><th class="name-col" title="' + esc(p.email || p.name) + '">' +
+        esc(p.name) + (isMe ? '<span class="badge">moi</span>' : '') + '</th>';
+      for (const m of dayMeta) {
+        const key = p.id + '|' + m.k;
+        const rec = state.records.get(key);
+        const st = rec ? rec.status : null;
+        const known = st && STATUS.has(st);
+        const cls = ['cell', m.cls, st ? (known ? 'filled' : 'unknown') : 'empty', locked ? 'locked' : ''].join(' ');
+        h += '<td class="' + cls + '" data-key="' + key + '" style="' + cellStyle(st) + '" title="' +
+          esc(cellTitle(p, m.d, st)) + '">' + (st ? esc(known ? STATUS.get(st).code : '?') : '') + '</td>';
+      }
+      h += '</tr>';
+    }
+    h += '</tbody><tfoot>';
+    for (const sv of CONFIG.footerStatuses) {
+      const s = STATUS.get(sv);
+      if (!s) continue;
+      h += '<tr><th class="name-col">' + esc(s.value) + '</th>';
+      for (const m of dayMeta) {
+        let n = 0;
+        for (const p of state.people) { const rec = state.records.get(p.id + '|' + m.k); if (rec && rec.status === sv) n++; }
+        h += '<td class="' + (n ? 'n' : 'zero') + '">' + n + '</td>';
+      }
+      h += '</tr>';
+    }
+    h += '</tfoot>';
+    $('#grid').innerHTML = h;
+  }
+
+  function renderPalette() {
+    let h = '<span class="hint">Pinceau :</span>';
+    for (const s of CONFIG.statuses) {
+      h += '<button class="brush' + (state.brush === s.value ? ' active' : '') + '" data-brush="' + esc(s.value) + '">' +
+        '<span class="chip" style="background:' + s.color + '">' + esc(s.code) + '</span>' + esc(s.value) + '</button>';
+    }
+    h += '<button class="brush erase' + (state.brush === ERASE ? ' active' : '') + '" data-brush="' + ERASE + '">' +
+      '<span class="chip">✕</span>Effacer</button>';
+    h += '<span class="hint" style="margin-left:6px">Cliquez ou glissez sur les cases ; recliquez pour effacer.</span>';
+    $('#palette').innerHTML = h;
+  }
+
+  function renderMeSelect() {
+    const sel = $('#me');
+    let h = '<option value="">—</option>';
+    for (const p of state.people) h += '<option value="' + p.id + '"' + (p.id === state.me ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+    sel.innerHTML = h;
+  }
+
+  function showNotice(html) {
+    $('#grid').innerHTML = '<tbody><tr><td style="border:0"><div class="notice">' + html + '</div></td></tr></tbody>';
+  }
+
+  let toastTimer;
+  function toast(msg, isError) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.className = 'show' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = ''; }, isError ? 5000 : 2200);
+  }
+
+  /* ---------- Peinture des cases ---------- */
+  function paintCell(td, status) {
+    const known = status && STATUS.has(status);
+    td.style.cssText = cellStyle(status);
+    td.textContent = status ? (known ? STATUS.get(status).code : '?') : '';
+    td.classList.toggle('empty', !status);
+    td.classList.toggle('filled', !!known);
+  }
+
+  function currentStatus(key) {
+    if (state.pending.has(key)) return state.pending.get(key);
+    const rec = state.records.get(key);
+    return rec ? rec.status : null;
+  }
+
+  function applyTo(td) {
+    const key = td.dataset.key;
+    const target = state.dragMode === 'erase' ? null : state.brush;
+    if (state.pending.has(key) && state.pending.get(key) === target) return;
+    state.pending.set(key, target);
+    paintCell(td, target);
+  }
+
+  function cellFromEvent(e) {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const td = el && el.closest ? el.closest('td.cell') : null;
+    return td && !td.classList.contains('locked') ? td : null;
+  }
+
+  function bindPainting() {
+    const grid = $('#grid');
+    grid.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      const td = e.target.closest('td.cell');
+      if (!td || td.classList.contains('locked')) return;
+      e.preventDefault();
+      state.painting = true;
+      const cur = currentStatus(td.dataset.key);
+      state.dragMode = (state.brush === ERASE || cur === state.brush) ? 'erase' : 'paint';
+      applyTo(td);
+    });
+    document.addEventListener('pointermove', e => {
+      if (!state.painting) return;
+      const td = cellFromEvent(e);
+      if (td) applyTo(td);
+    });
+    const end = () => { if (state.painting) { state.painting = false; commit(); } };
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+  }
+
+  async function commit() {
+    const T = CONFIG.tablePresence;
+    const actions = [], addKeys = [];
+    for (const [key, status] of state.pending) {
+      const sep = key.indexOf('|');
+      const pid = Number(key.slice(0, sep)), date = key.slice(sep + 1);
+      const rec = state.records.get(key);
+      if (status === null) {
+        if (rec) {
+          if (rec.id) actions.push(['RemoveRecord', T, rec.id]);
+          state.records.delete(key);
+        }
+      } else if (rec && rec.id) {
+        if (rec.status !== status) { actions.push(['UpdateRecord', T, rec.id, { [CONFIG.colStatus]: status }]); rec.status = status; }
+      } else if (!rec) {
+        const fields = {};
+        fields[CONFIG.colPerson] = pid;
+        fields[CONFIG.colDate] = parseYmd(date).getTime() / 1000;
+        fields[CONFIG.colStatus] = status;
+        actions.push(['AddRecord', T, null, fields]);
+        addKeys[actions.length - 1] = key;
+        state.records.set(key, { id: null, status });
+      } else {
+        rec.status = status; // ligne en cours de création : sera resynchronisée au rechargement
+      }
+    }
+    state.pending.clear();
+    render();
+    if (!actions.length || state.demo) { if (state.demo && actions.length) toast('Démo : ' + actions.length + ' modification(s) (non enregistrées)'); return; }
+    try {
+      const res = await grist.docApi.applyUserActions(actions);
+      const ret = (res && res.retValues) || [];
+      addKeys.forEach((key, i) => { if (key && state.records.has(key) && typeof ret[i] === 'number') state.records.get(key).id = ret[i]; });
+    } catch (err) {
+      console.error(err);
+      toast('Modification refusée : ' + (err && err.message ? err.message : err), true);
+      await load();
+    }
+    if (state.reloadWanted) { state.reloadWanted = false; load(); }
+  }
+
+  /* ---------- Données Grist ---------- */
+  async function load() {
+    if (state.painting) { state.reloadWanted = true; return; }
+    try {
+      const [ppl, pres] = await Promise.all([
+        grist.docApi.fetchTable(CONFIG.tablePeople),
+        grist.docApi.fetchTable(CONFIG.tablePresence),
+      ]);
+      for (const c of [CONFIG.colPeopleName]) if (!(c in ppl)) throw new Error('Colonne "' + c + '" absente de la table ' + CONFIG.tablePeople);
+      for (const c of [CONFIG.colPerson, CONFIG.colDate, CONFIG.colStatus]) if (!(c in pres)) throw new Error('Colonne "' + c + '" absente de la table ' + CONFIG.tablePresence);
+
+      const names = ppl[CONFIG.colPeopleName], emails = ppl[CONFIG.colPeopleEmail] || [], active = ppl[CONFIG.colPeopleActive];
+      state.people = ppl.id
+        .map((id, i) => ({ id, name: names[i] || '(sans nom)', email: emails[i] || '', active: active ? active[i] !== false : true }))
+        .filter(p => p.active)
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+
+      const recs = new Map();
+      const P = pres[CONFIG.colPerson], D = pres[CONFIG.colDate], S = pres[CONFIG.colStatus];
+      for (let i = 0; i < pres.id.length; i++) {
+        const pid = P[i], d = D[i];
+        if (!pid || typeof d !== 'number' || !S[i]) continue;
+        recs.set(pid + '|' + ymd(new Date(d * 1000)), { id: pres.id[i], status: S[i] });
+      }
+      state.records = recs;
+      if (state.me != null && !state.people.some(p => p.id === state.me)) state.me = null;
+      state.ready = true;
+      renderMeSelect();
+      render();
+    } catch (err) {
+      console.error(err);
+      state.ready = false;
+      showNotice('<h3>Le widget n\'arrive pas à lire les données</h3><p>' + esc(err && err.message ? err.message : err) + '</p>' +
+        '<p>Vérifiez :</p><ul>' +
+        '<li>que l\'accès du widget est réglé sur <b>Accès complet au document</b> ;</li>' +
+        '<li>qu\'il existe une table <code>' + esc(CONFIG.tablePeople) + '</code> avec une colonne <code>' + esc(CONFIG.colPeopleName) + '</code> ;</li>' +
+        '<li>qu\'il existe une table <code>' + esc(CONFIG.tablePresence) + '</code> avec les colonnes <code>' + esc(CONFIG.colPerson) +
+        '</code> (Référence), <code>' + esc(CONFIG.colDate) + '</code> (Date) et <code>' + esc(CONFIG.colStatus) + '</code> (Choix).</li></ul>');
+    }
+  }
+
+  /* ---------- Export iCalendar ---------- */
+  function icsEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
+  function icsFold(line) {
+    const out = [];
+    while (line.length > 73) { out.push(line.slice(0, 73)); line = ' ' + line.slice(73); }
+    out.push(line);
+    return out.join('\r\n');
+  }
+  function buildICS() {
+    const scope = $('#ics-scope').value, range = $('#ics-range').value, filter = $('#ics-filter').value;
+    const persons = scope === 'me' ? state.people.filter(p => p.id === state.me) : state.people;
+    let from = null, to = null;
+    if (range === 'visible' && state.days.length) { from = ymd(state.days[0]); to = ymd(state.days[state.days.length - 1]); }
+    if (range === '3m') { from = ymd(todayUTC()); to = ymd(addDays(todayUTC(), 92)); }
+
+    const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Grist//Presences equipe//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'X-WR-CALNAME:' + icsEscape(scope === 'me' && persons[0] ? 'Présences – ' + persons[0].name : "Présences de l'équipe")];
+    let count = 0;
+
+    for (const p of persons) {
+      const items = [];
+      for (const [key, rec] of state.records) {
+        const sep = key.indexOf('|');
+        if (Number(key.slice(0, sep)) !== p.id) continue;
+        const date = key.slice(sep + 1);
+        if (from && date < from) continue;
+        if (to && date > to) continue;
+        const s = STATUS.get(rec.status);
+        if (filter === 'absent' && (!s || s.kind !== 'absent')) continue;
+        items.push({ date, status: rec.status });
+      }
+      items.sort((a, b) => (a.date < b.date ? -1 : 1));
+      const events = [];
+      for (const it of items) {
+        const last = events[events.length - 1];
+        if (last && last.status === it.status && ymd(addDays(parseYmd(last.end), 1)) === it.date) last.end = it.date;
+        else events.push({ start: it.date, end: it.date, status: it.status });
+      }
+      for (const ev of events) {
+        const s = STATUS.get(ev.status);
+        const summary = scope === 'me' ? ev.status : p.name + ' – ' + ev.status;
+        lines.push('BEGIN:VEVENT',
+          'UID:presence-' + p.id + '-' + ev.start.replace(/-/g, '') + '@grist-presences',
+          'DTSTAMP:' + now,
+          'DTSTART;VALUE=DATE:' + ev.start.replace(/-/g, ''),
+          'DTEND;VALUE=DATE:' + ymd(addDays(parseYmd(ev.end), 1)).replace(/-/g, ''),
+          'SUMMARY:' + icsEscape(summary),
+          'CATEGORIES:' + icsEscape(ev.status),
+          'TRANSP:' + (s && s.kind === 'absent' ? 'OPAQUE' : 'TRANSPARENT'),
+          'END:VEVENT');
+        count++;
+      }
+    }
+    lines.push('END:VCALENDAR');
+    return { text: lines.map(icsFold).join('\r\n') + '\r\n', count };
+  }
+
+  let icsUrl = null;
+  function refreshICS() {
+    const { text, count } = buildICS();
+    $('#ics-text').value = text;
+    $('#ics-count').textContent = count + ' événement' + (count > 1 ? 's' : '');
+    if (icsUrl) URL.revokeObjectURL(icsUrl);
+    icsUrl = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+    const a = $('#ics-download');
+    a.href = icsUrl;
+    a.download = $('#ics-scope').value === 'me' ? 'mes-presences.ics' : 'presences-equipe.ics';
+  }
+
+  function bindExport() {
+    const dlg = $('#ics-dialog');
+    $('#export-btn').addEventListener('click', () => {
+      $('#ics-scope').value = state.me != null ? 'me' : 'all';
+      $('#ics-scope').options[0].disabled = state.me == null;
+      refreshICS();
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    });
+    ['#ics-scope', '#ics-range', '#ics-filter'].forEach(s => $(s).addEventListener('change', refreshICS));
+    $('#ics-close').addEventListener('click', () => dlg.close ? dlg.close() : dlg.removeAttribute('open'));
+    $('#ics-copy').addEventListener('click', async () => {
+      const ta = $('#ics-text');
+      try { await navigator.clipboard.writeText(ta.value); }
+      catch (e) { ta.select(); document.execCommand('copy'); }
+      toast('Contenu .ics copié');
+    });
+  }
+
+  /* ---------- Contrôles ---------- */
+  function bindControls() {
+    $('#prev').addEventListener('click', () => shift(-1));
+    $('#next').addEventListener('click', () => shift(1));
+    $('#today').addEventListener('click', () => { state.anchor = todayUTC(); render(); });
+    $('#views').addEventListener('click', e => {
+      const b = e.target.closest('button[data-view]');
+      if (!b) return;
+      state.view = b.dataset.view;
+      render();
+    });
+    $('#weekends').addEventListener('change', e => { state.weekends = e.target.checked; render(); });
+    $('#palette').addEventListener('click', e => {
+      const b = e.target.closest('[data-brush]');
+      if (!b) return;
+      state.brush = b.dataset.brush;
+      renderPalette();
+    });
+    $('#me').addEventListener('change', e => {
+      state.me = e.target.value ? Number(e.target.value) : null;
+      try { state.me == null ? localStorage.removeItem(LS_ME) : localStorage.setItem(LS_ME, String(state.me)); } catch (err) { /* stockage indisponible */ }
+      render();
+    });
+  }
+
+  function shift(dir) {
+    const a = state.anchor;
+    if (state.view === 'month') state.anchor = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + dir, 1));
+    else state.anchor = addDays(a, dir * (state.view === 'week' ? 7 : 14));
+    render();
+  }
+
+  /* ---------- Mode démo (fichier ouvert hors de Grist) ---------- */
+  function loadDemo() {
+    state.demo = true;
+    $('#demo-banner').hidden = false;
+    const names = ['Camille Martin', 'Karim Benali', 'Sophie Lefèvre', 'Thomas Nguyen', 'Inès Moreau', 'Lucas Petit', 'Emma Girard'];
+    state.people = names.map((name, i) => ({ id: i + 1, name, email: '' })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const start = addDays(startOfWeek(todayUTC()), -14);
+    for (const p of state.people) {
+      const ttDays = [1 + Math.floor(rnd() * 5), 1 + Math.floor(rnd() * 5)];
+      const leaveStart = Math.floor(rnd() * 40);
+      const leaveLen = rnd() < 0.6 ? 2 + Math.floor(rnd() * 6) : 0;
+      for (let i = 0; i < 56; i++) {
+        const d = addDays(start, i);
+        if (isWeekend(d) || holidayName(d)) continue;
+        let st;
+        if (i >= leaveStart && i < leaveStart + leaveLen) st = 'Congés';
+        else if (rnd() < 0.04) st = 'RTT';
+        else if (rnd() < 0.03) st = 'Formation';
+        else if (ttDays.includes(d.getUTCDay())) st = 'Télétravail';
+        else st = 'Sur site';
+        if (i > 35 && rnd() < 0.5) continue; // l'avenir est moins rempli
+        state.records.set(p.id + '|' + ymd(d), { id: -1, status: st });
+      }
+    }
+    state.ready = true;
+    renderMeSelect();
+    render();
+  }
+
+  /* ---------- Démarrage ---------- */
+  function startGrist() {
+    grist.ready({ requiredAccess: 'full', allowSelectBy: false });
+    let timer = null;
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(load, 150); };
+    grist.onRecords(schedule);
+    load();
+  }
+
+  function init() {
+    try { const v = localStorage.getItem(LS_ME); if (v) state.me = Number(v); } catch (e) { /* ignore */ }
+    renderPalette();
+    bindControls();
+    bindPainting();
+    bindExport();
+    render();
+
+    const inIframe = window.self !== window.top;
+    if (!inIframe) { loadDemo(); return; }
+    if (window.grist) { startGrist(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://docs.getgrist.com/grist-plugin-api.js';
+    s.onload = startGrist;
+    s.onerror = () => showNotice('<h3>API Grist introuvable</h3><p>Impossible de charger grist-plugin-api.js.</p>');
+    document.head.appendChild(s);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
