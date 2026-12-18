@@ -105,6 +105,11 @@
     font-size: 10px; font-weight: 600; color: #fff; background: var(--accent);
     border-radius: 999px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px;
   }
+  tr.team-row th {
+    position: sticky; left: 0; background: #eef0f3; text-align: left;
+    padding: 3px 10px; font-size: 11px; font-weight: 700; color: #4b5563;
+    text-transform: uppercase; letter-spacing: .05em;
+  }
   tfoot th, tfoot td {
     position: sticky; bottom: 0; background: var(--soft); z-index: 1;
     font-size: 12px; color: var(--muted); text-align: center; padding: 3px 2px;
@@ -223,10 +228,16 @@
    * de la colonne Statut (type Choix) dans Grist.
    * ============================================================ */
   const CONFIG = {
-    tablePeople:      'Equipe',     // table des personnes
-    colPeopleName:    'Nom',
-    colPeopleEmail:   'Email',      // facultatif (utile pour les règles d'accès)
-    colPeopleActive:  'Actif',      // facultatif : si la colonne existe et vaut Faux, la personne est masquée
+    tablePeople:        'Equipe',    // table des personnes
+    colPeopleDisplay:   'Personne',  // libellé affiché, ex. "Camille Martin (BA)"
+    colPeopleTeam:      'Equipe',    // facultatif : équipe (1er critère de tri)
+    colPeopleLastName:  'Nom',       // facultatif : nom de famille (2e critère de tri)
+    colPeopleFirstName: 'Prenom',    // facultatif : prénom (3e critère de tri)
+    colPeopleEmail:     'Email',     // facultatif (utile pour les règles d'accès)
+    colPeopleActive:    'Actif',     // facultatif : si la colonne existe et vaut Faux, la personne est masquée
+    // Si les colonnes Equipe / Nom / Prenom n'existent pas, le tri est déduit du libellé
+    // "Prénom Nom (EQUIPE)" : équipe entre parenthèses, nom de famille = dernier mot avant.
+    showTeamHeaders:    true,        // intercale une ligne de titre par équipe
 
     tablePresence:    'Presences',  // table des présences (1 ligne = 1 personne × 1 jour)
     colPerson:        'Personne',   // Référence vers Equipe
@@ -342,14 +353,27 @@
   }
 
   /* ---------- Rendu ---------- */
-  function orderedPeople() {
-    const list = state.people.slice();
-    if (state.me != null) {
-      const i = list.findIndex(p => p.id === state.me);
-      if (i > 0) list.unshift(list.splice(i, 1)[0]);
-    }
-    return list;
+  const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+  function comparePeople(a, b) {
+    // équipes vides en dernier
+    if (!a.team !== !b.team) return a.team ? -1 : 1;
+    return collator.compare(a.team, b.team)
+      || collator.compare(a.lastName, b.lastName)
+      || collator.compare(a.firstName, b.firstName)
+      || collator.compare(a.name, b.name);
   }
+  // Déduit équipe / nom / prénom d'un libellé "Prénom Nom (EQUIPE)"
+  function parseLabel(label) {
+    const m = String(label).match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+    const namePart = (m ? m[1] : String(label)).trim();
+    const words = namePart.split(/\s+/);
+    return {
+      team: m ? m[2].trim() : '',
+      lastName: words.length > 1 ? words[words.length - 1] : namePart,
+      firstName: words.length > 1 ? words.slice(0, -1).join(' ') : '',
+    };
+  }
+  function orderedPeople() { return state.people; }
 
   function cellStyle(status) {
     const s = status && STATUS.get(status);
@@ -373,7 +397,7 @@
     if (!state.ready) return;
     if (!state.people.length) {
       showNotice('<h3>Aucune personne à afficher</h3><p>Ajoutez les membres de l\'équipe dans la table <code>' +
-        esc(CONFIG.tablePeople) + '</code> (colonne <code>' + esc(CONFIG.colPeopleName) + '</code>).</p>');
+        esc(CONFIG.tablePeople) + '</code> (colonne <code>' + esc(CONFIG.colPeopleDisplay) + '</code>).</p>');
       return;
     }
 
@@ -394,7 +418,12 @@
     }
     h += '</tr></thead><tbody>';
 
+    let lastTeam;
     for (const p of orderedPeople()) {
+      if (CONFIG.showTeamHeaders && p.team !== lastTeam) {
+        lastTeam = p.team;
+        h += '<tr class="team-row"><th colspan="' + (dayMeta.length + 1) + '">' + esc(p.team || 'Sans équipe') + '</th></tr>';
+      }
       const isMe = p.id === state.me;
       const locked = CONFIG.lockToMe && state.me != null && !isMe;
       h += '<tr class="' + (isMe ? 'me' : '') + '"><th class="name-col" title="' + esc(p.email || p.name) + '">' +
@@ -510,7 +539,8 @@
   }
 
   async function commit() {
-    const T = CONFIG.tablePresence;
+    const T = resolved.tablePresence || CONFIG.tablePresence;
+    const C_STATUS = resolved.colStatus || CONFIG.colStatus, C_PERSON = resolved.colPerson || CONFIG.colPerson, C_DATE = resolved.colDate || CONFIG.colDate;
     const actions = [], addKeys = [];
     for (const [key, status] of state.pending) {
       const sep = key.indexOf('|');
@@ -522,12 +552,12 @@
           state.records.delete(key);
         }
       } else if (rec && rec.id) {
-        if (rec.status !== status) { actions.push(['UpdateRecord', T, rec.id, { [CONFIG.colStatus]: status }]); rec.status = status; }
+        if (rec.status !== status) { actions.push(['UpdateRecord', T, rec.id, { [C_STATUS]: status }]); rec.status = status; }
       } else if (!rec) {
         const fields = {};
-        fields[CONFIG.colPerson] = pid;
-        fields[CONFIG.colDate] = parseYmd(date).getTime() / 1000;
-        fields[CONFIG.colStatus] = status;
+        fields[C_PERSON] = pid;
+        fields[C_DATE] = parseYmd(date).getTime() / 1000;
+        fields[C_STATUS] = status;
         actions.push(['AddRecord', T, null, fields]);
         addKeys[actions.length - 1] = key;
         state.records.set(key, { id: null, status });
@@ -551,24 +581,67 @@
   }
 
   /* ---------- Données Grist ---------- */
+  // Rapprochement tolérant des identifiants : ignore accents, majuscules, espaces et "_"
+  const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  function pickKey(keys, wanted) {
+    if (!wanted) return null;
+    if (keys.includes(wanted)) return wanted;
+    const n = norm(wanted);
+    return keys.find(k => norm(k) === n) || null;
+  }
+  const resolved = { tablePeople: null, tablePresence: null }; // identifiants réels utilisés pour écrire
+
+  class SetupError extends Error {
+    constructor(msg, details) { super(msg); this.details = details; }
+  }
+  const listCols = obj => Object.keys(obj).filter(k => k !== 'id' && k !== 'manualSort' && !k.startsWith('gristHelper_'));
+
   async function load() {
     if (state.painting) { state.reloadWanted = true; return; }
     try {
-      const [ppl, pres] = await Promise.all([
-        grist.docApi.fetchTable(CONFIG.tablePeople),
-        grist.docApi.fetchTable(CONFIG.tablePresence),
-      ]);
-      for (const c of [CONFIG.colPeopleName]) if (!(c in ppl)) throw new Error('Colonne "' + c + '" absente de la table ' + CONFIG.tablePeople);
-      for (const c of [CONFIG.colPerson, CONFIG.colDate, CONFIG.colStatus]) if (!(c in pres)) throw new Error('Colonne "' + c + '" absente de la table ' + CONFIG.tablePresence);
+      let tables;
+      try { tables = await grist.docApi.listTables(); }
+      catch (e) { throw new SetupError('Grist refuse l\'accès aux tables (' + (e && e.message ? e.message : e) + ').', 'access'); }
 
-      const names = ppl[CONFIG.colPeopleName], emails = ppl[CONFIG.colPeopleEmail] || [], active = ppl[CONFIG.colPeopleActive];
-      state.people = ppl.id
-        .map((id, i) => ({ id, name: names[i] || '(sans nom)', email: emails[i] || '', active: active ? active[i] !== false : true }))
-        .filter(p => p.active)
-        .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      const tPeople = pickKey(tables, CONFIG.tablePeople), tPres = pickKey(tables, CONFIG.tablePresence);
+      if (!tPeople || !tPres) {
+        throw new SetupError('Table ' + (!tPeople ? '"' + CONFIG.tablePeople + '"' : '"' + CONFIG.tablePresence + '"') + ' introuvable.',
+          'Tables présentes dans le document : <code>' + tables.map(esc).join('</code>, <code>') + '</code>');
+      }
+      resolved.tablePeople = tPeople; resolved.tablePresence = tPres;
+
+      const [ppl, pres] = await Promise.all([grist.docApi.fetchTable(tPeople), grist.docApi.fetchTable(tPres)]);
+      const kp = Object.keys(ppl), kr = Object.keys(pres);
+
+      const cDisplay = pickKey(kp, CONFIG.colPeopleDisplay) || pickKey(kp, 'Nom');
+      if (!cDisplay) throw new SetupError('Colonne "' + CONFIG.colPeopleDisplay + '" introuvable dans la table ' + tPeople + '.',
+        'Colonnes présentes : <code>' + listCols(ppl).map(esc).join('</code>, <code>') + '</code>');
+      const cPerson = pickKey(kr, CONFIG.colPerson), cDate = pickKey(kr, CONFIG.colDate), cStatus = pickKey(kr, CONFIG.colStatus);
+      const missing = [[cPerson, CONFIG.colPerson], [cDate, CONFIG.colDate], [cStatus, CONFIG.colStatus]].filter(x => !x[0]).map(x => x[1]);
+      if (missing.length) throw new SetupError('Colonne(s) ' + missing.map(m => '"' + m + '"').join(', ') + ' introuvable(s) dans la table ' + tPres + '.',
+        'Colonnes présentes : <code>' + listCols(pres).map(esc).join('</code>, <code>') + '</code>');
+      resolved.colPerson = cPerson; resolved.colDate = cDate; resolved.colStatus = cStatus;
+
+      const col = name => { const k = pickKey(kp, name); return k ? ppl[k] : null; };
+      const labels = ppl[cDisplay], teams = col(CONFIG.colPeopleTeam), lasts = col(CONFIG.colPeopleLastName),
+        firsts = col(CONFIG.colPeopleFirstName), emails = col(CONFIG.colPeopleEmail), active = col(CONFIG.colPeopleActive);
+      const txt = v => (v == null ? '' : Array.isArray(v) ? String(v[1] ?? '') : String(v)).trim();
+
+      state.people = ppl.id.map((id, i) => {
+        const name = txt(labels[i]) || '(sans nom)';
+        const parsed = parseLabel(name);
+        return {
+          id, name,
+          team: teams ? txt(teams[i]) : parsed.team,
+          lastName: lasts ? txt(lasts[i]) : parsed.lastName,
+          firstName: firsts ? txt(firsts[i]) : parsed.firstName,
+          email: emails ? txt(emails[i]) : '',
+          active: active ? active[i] !== false : true,
+        };
+      }).filter(p => p.active).sort(comparePeople);
 
       const recs = new Map();
-      const P = pres[CONFIG.colPerson], D = pres[CONFIG.colDate], S = pres[CONFIG.colStatus];
+      const P = pres[cPerson], D = pres[cDate], S = pres[cStatus];
       for (let i = 0; i < pres.id.length; i++) {
         const pid = P[i], d = D[i];
         if (!pid || typeof d !== 'number' || !S[i]) continue;
@@ -582,12 +655,20 @@
     } catch (err) {
       console.error(err);
       state.ready = false;
-      showNotice('<h3>Le widget n\'arrive pas à lire les données</h3><p>' + esc(err && err.message ? err.message : err) + '</p>' +
-        '<p>Vérifiez :</p><ul>' +
-        '<li>que l\'accès du widget est réglé sur <b>Accès complet au document</b> ;</li>' +
-        '<li>qu\'il existe une table <code>' + esc(CONFIG.tablePeople) + '</code> avec une colonne <code>' + esc(CONFIG.colPeopleName) + '</code> ;</li>' +
-        '<li>qu\'il existe une table <code>' + esc(CONFIG.tablePresence) + '</code> avec les colonnes <code>' + esc(CONFIG.colPerson) +
-        '</code> (Référence), <code>' + esc(CONFIG.colDate) + '</code> (Date) et <code>' + esc(CONFIG.colStatus) + '</code> (Choix).</li></ul>');
+      const msg = err && err.message ? err.message : String(err);
+      let html = '<h3>Le widget n\'arrive pas à lire les données</h3><p><b>' + esc(msg) + '</b></p>';
+      if (err && err.details === 'access') {
+        html += '<p>Dans le panneau de droite (onglet du widget), réglez <b>Accès</b> sur <b>Accès complet au document</b>, ' +
+          'puis acceptez la demande d\'autorisation qui s\'affiche en haut du widget.</p>';
+      } else if (err && err.details) {
+        html += '<p>' + err.details + '</p><p>Les noms attendus se règlent dans le bloc <code>CONFIG</code> en haut du script ' +
+          '(il faut l\'<i>identifiant</i> de la colonne, visible dans le panneau de droite de la colonne, pas forcément son libellé).</p>';
+      } else {
+        html += '<p>Attendu : une table <code>' + esc(CONFIG.tablePeople) + '</code> (colonne <code>' + esc(CONFIG.colPeopleDisplay) +
+          '</code>) et une table <code>' + esc(CONFIG.tablePresence) + '</code> (colonnes <code>' + esc(CONFIG.colPerson) +
+          '</code>, <code>' + esc(CONFIG.colDate) + '</code>, <code>' + esc(CONFIG.colStatus) + '</code>).</p>';
+      }
+      showNotice(html);
     }
   }
 
@@ -715,8 +796,8 @@
   function loadDemo() {
     state.demo = true;
     $('#demo-banner').hidden = false;
-    const names = ['Camille Martin', 'Karim Benali', 'Sophie Lefèvre', 'Thomas Nguyen', 'Inès Moreau', 'Lucas Petit', 'Emma Girard'];
-    state.people = names.map((name, i) => ({ id: i + 1, name, email: '' })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    const names = ['Camille Martin (BA)', 'Karim Benali (DSI)', 'Sophie Lefèvre (BA)', 'Thomas Nguyen (DSI)', 'Inès Moreau (RH)', 'Lucas Petit (BA)', 'Emma Girard (DSI)', 'Paul Durand (RH)'];
+    state.people = names.map((name, i) => Object.assign({ id: i + 1, name, email: '' }, parseLabel(name))).sort(comparePeople);
     let seed = 7;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const start = addDays(startOfWeek(todayUTC()), -14);
