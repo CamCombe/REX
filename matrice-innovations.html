@@ -141,7 +141,8 @@ const FIELDS = [
   {name:'criticite',title:'Caractère critique pour la DGITM',type:'Any'},
   {name:'cout',title:'Coût',type:'Any'},
   {name:'portee',title:'Portée (interne / externe)',type:'Any',optional:true},
-  {name:'tags',title:'Tags',type:'Any',optional:true}
+  {name:'tags',title:'Tags',type:'Any',optional:true},
+  {name:'actif',title:'Actif (case cochée = affichée)',type:'Bool',optional:true}
 ];
 const NA='Non renseignée';
 
@@ -402,8 +403,10 @@ document.addEventListener('mouseover',e=>{
 /* ===== Grist ===== */
 grist.ready({requiredAccess:'read table',columns:FIELDS});
 grist.onRecords(rows=>{
-  const mapped=rows.map(r=>[grist.mapColumnNames(r),r]).filter(p=>p[0]);
+  let mapped=rows.map(r=>[grist.mapColumnNames(r),r]).filter(p=>p[0]);
   if(!mapped.length&&rows.length)return;
+  // Seules les innovations dont la case « Actif » est cochée sont prises en compte (si la colonne est associée)
+  if(mapped.some(([m])=>'actif' in m))mapped=mapped.filter(([m])=>m.actif===true);
   const b=build(mapped);ITEMS=b.items;GROUPS=b.groups;
   renderFilters();render();
 },{includeColumns:'normal'});
